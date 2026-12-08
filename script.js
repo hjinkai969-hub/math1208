@@ -1,9 +1,9 @@
 /**
  * 智慧商品關聯推薦系統 SmartPick
  * 離散數學核心模型：
- * 1. 集合論（Set Theory）：每位商品擁有特徵標籤集合 T_i，計算交集 |T_base ∩ T_cand| 加分。
- * 2. 有向關聯關係（Directed Relation R ⊆ P × P）：店端可設定「來源商品 -> 目標商品」的關聯分數 w(u, v) ∈ [0, 100]。
- * 3. 單品與多商品合併推薦：支援單一基準商品排序，以及購物車內多件商品累加計算。
+ * 1. 集合論（Set Theory）：特徵標籤集合 T_i 與歷史瀏覽集合 H，計算交集加分。
+ * 2. 有向關聯關係（R ⊆ P × P）與兩步合成（R^2）：支援直接邊 w(u, v) 與二階路徑 u -> m -> v。
+ * 3. 單品與多商品合併推薦：支援單一基準商品排序與購物車多商品合併計算。
  */
 
 const STORAGE_KEYS = {
@@ -13,43 +13,45 @@ const STORAGE_KEYS = {
 };
 
 const ORDER_STEPS = ["待處理", "備貨中", "已出貨", "已完成"];
+const FREE_SHIPPING_THRESHOLD = 3000;
+const BASE_SHIPPING_FEE = 100;
 
 const DEFAULT_PRODUCTS = [
   // 3C 電腦
-  { id: "PC-001", name: "高效能桌上型電腦主機", category: "3C 電腦", price: 24900, stock: 12, tags: ["電腦", "主機", "電競", "文書"] },
-  { id: "PC-002", name: "27 吋 IPS 144Hz 螢幕", category: "3C 電腦", price: 6200, stock: 18, tags: ["電腦", "顯示器", "電競", "視覺"] },
-  { id: "PC-003", name: "無線機械式鍵盤", category: "3C 電腦", price: 2490, stock: 25, tags: ["電腦", "輸入裝置", "無線", "電競"] },
-  { id: "PC-004", name: "人體工學無線滑鼠", category: "3C 電腦", price: 1390, stock: 30, tags: ["電腦", "輸入裝置", "無線", "人體工學"] },
-  { id: "PC-005", name: "降噪電競耳機麥克風", category: "3C 電腦", price: 1980, stock: 20, tags: ["電腦", "音效", "電競", "降噪"] },
+  { id: "PC-001", name: "高效能桌上型電腦主機", category: "3C 電腦", price: 24900, stock: 12, active: true, tags: ["電腦", "主機", "電競", "文書"] },
+  { id: "PC-002", name: "27 吋 IPS 144Hz 螢幕", category: "3C 電腦", price: 6200, stock: 18, active: true, tags: ["電腦", "顯示器", "電競", "視覺"] },
+  { id: "PC-003", name: "無線機械式鍵盤", category: "3C 電腦", price: 2490, stock: 25, active: true, tags: ["電腦", "輸入裝置", "無線", "電競"] },
+  { id: "PC-004", name: "人體工學無線滑鼠", category: "3C 電腦", price: 1390, stock: 30, active: true, tags: ["電腦", "輸入裝置", "無線", "人體工學"] },
+  { id: "PC-005", name: "降噪電競耳機麥克風", category: "3C 電腦", price: 1980, stock: 20, active: true, tags: ["電腦", "音效", "電競", "降噪"] },
 
   // 露營用品
-  { id: "CAMP-001", name: "四人自動速開帳篷", category: "露營用品", price: 4600, stock: 10, tags: ["戶外", "露營", "遮蔽", "家庭"] },
-  { id: "CAMP-002", name: "充氣式加厚露營睡墊", category: "露營用品", price: 1580, stock: 22, tags: ["戶外", "露營", "睡眠", "保暖"] },
-  { id: "CAMP-003", name: "可調式 LED 露營燈", category: "露營用品", price: 890, stock: 35, tags: ["戶外", "露營", "照明", "夜間"] },
-  { id: "CAMP-004", name: "卡式瓦斯爐與擋風板組", category: "露營用品", price: 1450, stock: 16, tags: ["戶外", "露營", "烹飪", "炊具"] },
-  { id: "CAMP-005", name: "蛋捲摺疊露營桌", category: "露營用品", price: 1850, stock: 14, tags: ["戶外", "露營", "便攜", "收納"] },
+  { id: "CAMP-001", name: "四人自動速開帳篷", category: "露營用品", price: 4600, stock: 10, active: true, tags: ["戶外", "露營", "遮蔽", "家庭"] },
+  { id: "CAMP-002", name: "充氣式加厚露營睡墊", category: "露營用品", price: 1580, stock: 22, active: true, tags: ["戶外", "露營", "睡眠", "保暖"] },
+  { id: "CAMP-003", name: "可調式 LED 露營燈", category: "露營用品", price: 890, stock: 35, active: true, tags: ["戶外", "露營", "照明", "夜間"] },
+  { id: "CAMP-004", name: "卡式瓦斯爐與擋風板組", category: "露營用品", price: 1450, stock: 16, active: true, tags: ["戶外", "露營", "烹飪", "炊具"] },
+  { id: "CAMP-005", name: "蛋捲摺疊露營桌", category: "露營用品", price: 1850, stock: 14, active: true, tags: ["戶外", "露營", "便攜", "收納"] },
 
   // 化妝保養
-  { id: "COS-001", name: "胺基酸溫和潔顏慕斯", category: "化妝保養", price: 480, stock: 40, tags: ["保養", "清潔", "保濕", "日常"] },
-  { id: "COS-002", name: "神經醯胺修護保濕精華", category: "化妝保養", price: 1120, stock: 28, tags: ["保養", "保濕", "修護", "日常"] },
-  { id: "COS-003", name: "SPF50+ 清爽防曬乳", category: "化妝保養", price: 650, stock: 32, tags: ["保養", "防曬", "戶外", "日常"] },
-  { id: "COS-004", name: "持妝柔焦粉底液", category: "化妝保養", price: 890, stock: 24, tags: ["彩妝", "底妝", "日常"] },
-  { id: "COS-005", name: "植萃卸妝水", category: "化妝保養", price: 520, stock: 30, tags: ["彩妝", "清潔", "卸妝", "日常"] },
+  { id: "COS-001", name: "胺基酸溫和潔顏慕斯", category: "化妝保養", price: 480, stock: 40, active: true, tags: ["保養", "清潔", "保濕", "日常"] },
+  { id: "COS-002", name: "神經醯胺修護保濕精華", category: "化妝保養", price: 1120, stock: 28, active: true, tags: ["保養", "保濕", "修護", "日常"] },
+  { id: "COS-003", name: "SPF50+ 清爽防曬乳", category: "化妝保養", price: 650, stock: 32, active: true, tags: ["保養", "防曬", "戶外", "日常"] },
+  { id: "COS-004", name: "持妝柔焦粉底液", category: "化妝保養", price: 890, stock: 24, active: true, tags: ["彩妝", "底妝", "日常"] },
+  { id: "COS-005", name: "植萃卸妝水", category: "化妝保養", price: 520, stock: 30, active: true, tags: ["彩妝", "清潔", "卸妝", "日常"] },
 
   // 廚房家電
-  { id: "KIT-001", name: "數位觸控氣炸鍋 5.5L", category: "廚房家電", price: 2990, stock: 15, tags: ["廚房", "家電", "烹飪", "低油"] },
-  { id: "KIT-002", name: "氣炸鍋專用矽膠烤盤與烘焙紙組", category: "廚房家電", price: 390, stock: 50, tags: ["廚房", "烹飪", "清潔", "配件"] },
-  { id: "KIT-003", name: "溫控手沖電茶壺", category: "廚房家電", price: 1680, stock: 19, tags: ["廚房", "家電", "飲品", "居家"] },
+  { id: "KIT-001", name: "數位觸控氣炸鍋 5.5L", category: "廚房家電", price: 2990, stock: 15, active: true, tags: ["廚房", "家電", "烹飪", "低油"] },
+  { id: "KIT-002", name: "氣炸鍋專用矽膠烤盤與烘焙紙組", category: "廚房家電", price: 390, stock: 50, active: true, tags: ["廚房", "烹飪", "清潔", "配件"] },
+  { id: "KIT-003", name: "溫控手沖電茶壺", category: "廚房家電", price: 1680, stock: 19, active: true, tags: ["廚房", "家電", "飲品", "居家"] },
 
   // 居家生活
-  { id: "HOME-001", name: "HEPA 空氣清淨機", category: "居家生活", price: 5490, stock: 11, tags: ["居家", "家電", "空氣", "健康"] },
-  { id: "HOME-002", name: "空氣清淨機替換濾網", category: "居家生活", price: 1150, stock: 26, tags: ["居家", "空氣", "配件", "耗材"] },
-  { id: "HOME-003", name: "記憶棉護頸午睡枕", category: "居家生活", price: 790, stock: 25, tags: ["居家", "睡眠", "人體工學", "休息"] },
+  { id: "HOME-001", name: "HEPA 空氣清淨機", category: "居家生活", price: 5490, stock: 11, active: true, tags: ["居家", "家電", "空氣", "健康"] },
+  { id: "HOME-002", name: "空氣清淨機替換濾網", category: "居家生活", price: 1150, stock: 26, active: true, tags: ["居家", "空氣", "配件", "耗材"] },
+  { id: "HOME-003", name: "記憶棉護頸午睡枕", category: "居家生活", price: 790, stock: 25, active: true, tags: ["居家", "睡眠", "人體工學", "休息"] },
 
   // 運動健身
-  { id: "FIT-001", name: "TPE 加厚防滑瑜珈墊", category: "運動健身", price: 880, stock: 27, tags: ["運動", "健身", "伸展", "居家"] },
-  { id: "FIT-002", name: "不鏽鋼大容量運動水壺 1000ml", category: "運動健身", price: 620, stock: 38, tags: ["運動", "戶外", "飲品", "便攜"] },
-  { id: "FIT-003", name: "彈力阻力帶五件組", category: "運動健身", price: 450, stock: 40, tags: ["運動", "健身", "肌力", "便攜"] }
+  { id: "FIT-001", name: "TPE 加厚防滑瑜珈墊", category: "運動健身", price: 880, stock: 27, active: true, tags: ["運動", "健身", "伸展", "居家"] },
+  { id: "FIT-002", name: "不鏽鋼大容量運動水壺 1000ml", category: "運動健身", price: 620, stock: 38, active: true, tags: ["運動", "戶外", "飲品", "便攜"] },
+  { id: "FIT-003", name: "彈力阻力帶五件組", category: "運動健身", price: 450, stock: 40, active: true, tags: ["運動", "健身", "肌力", "便攜"] }
 ];
 
 const DEFAULT_RELATIONS = {
@@ -75,6 +77,10 @@ let state = {
   selectedCategory: "全部",
   searchQuery: "",
   recMode: "single", // "single" | "cart"
+  browsingHistory: ["PC-001"],
+  useHistoryInRec: true,
+  promoCode: "",
+  appliedPromo: "",
   graphCategory: "全部",
   graphFocusId: null,
   clientOrderQuery: "",
@@ -90,12 +96,17 @@ function loadState() {
   const savedRelations = localStorage.getItem(STORAGE_KEYS.RELATIONS);
   const savedOrders = localStorage.getItem(STORAGE_KEYS.ORDERS);
 
-  state.products = savedProducts ? JSON.parse(savedProducts) : structuredClone(DEFAULT_PRODUCTS);
+  const rawProducts = savedProducts ? JSON.parse(savedProducts) : structuredClone(DEFAULT_PRODUCTS);
+  state.products = rawProducts.map(p => ({
+    ...p,
+    active: p.active !== false
+  }));
   state.relations = savedRelations ? JSON.parse(savedRelations) : structuredClone(DEFAULT_RELATIONS);
   state.orders = savedOrders ? JSON.parse(savedOrders) : [];
 
-  if (!state.products.some(p => p.id === state.selectedProductId) && state.products.length > 0) {
-    state.selectedProductId = state.products[0].id;
+  const activeList = state.products.filter(p => p.active);
+  if (!activeList.some(p => p.id === state.selectedProductId) && activeList.length > 0) {
+    state.selectedProductId = activeList[0].id;
   }
 }
 
@@ -113,11 +124,62 @@ function getProductById(id) {
   return state.products.find(p => p.id === id) || null;
 }
 
-function getCartTotalAmount() {
-  return state.cart.reduce((sum, entry) => {
+function getActiveProducts() {
+  return state.products.filter(p => p.active);
+}
+
+/**
+ * 記錄歷史瀏覽集合 H（最新在前，最多保留 8 筆）
+ */
+function recordBrowsingHistory(productId) {
+  const prod = getProductById(productId);
+  if (!prod || !prod.active) return;
+  state.browsingHistory = [productId, ...state.browsingHistory.filter(id => id !== productId)].slice(0, 8);
+}
+
+/**
+ * 計算購物車金額明細（含折扣碼與滿額免運）
+ */
+function computeCartPricing() {
+  let itemCount = 0;
+  let subtotal = 0;
+
+  for (const entry of state.cart) {
     const prod = getProductById(entry.productId);
-    return sum + (prod ? prod.price * entry.qty : 0);
-  }, 0);
+    if (!prod || !prod.active) continue;
+    itemCount += entry.qty;
+    subtotal += prod.price * entry.qty;
+  }
+
+  let discount = 0;
+  let promoLabel = "無";
+  const code = state.appliedPromo.trim().toUpperCase();
+
+  if (subtotal > 0) {
+    if (code === "SMART200") {
+      discount = Math.min(subtotal, 200);
+      promoLabel = `SMART200（折 ${formatPrice(discount)}）`;
+    } else if (code === "CAMP10") {
+      discount = Math.round(subtotal * 0.1);
+      promoLabel = `CAMP10 9折（折 ${formatPrice(discount)}）`;
+    }
+  }
+
+  const afterDiscount = Math.max(0, subtotal - discount);
+  const freeShippingByCode = code === "FREESHIP";
+  const freeShippingByThreshold = afterDiscount >= FREE_SHIPPING_THRESHOLD;
+  const shippingFee = itemCount === 0 || freeShippingByCode || freeShippingByThreshold ? 0 : BASE_SHIPPING_FEE;
+  const finalTotal = afterDiscount + shippingFee;
+
+  return {
+    itemCount,
+    subtotal,
+    discount,
+    promoLabel,
+    shippingFee,
+    freeShippingByCode,
+    finalTotal
+  };
 }
 
 function openOverBudgetModal(totalAmount, budget, allowConfirmOrder = false) {
@@ -128,7 +190,7 @@ function openOverBudgetModal(totalAmount, budget, allowConfirmOrder = false) {
 
   const overBy = totalAmount - budget;
   detail.textContent =
-    `目前購物車金額為 ${formatPrice(totalAmount)}，已超過設定預算 ${formatPrice(budget)} 共 ${formatPrice(overBy)}。` +
+    `目前結帳金額為 ${formatPrice(totalAmount)}，已超過設定預算 ${formatPrice(budget)} 共 ${formatPrice(overBy)}。` +
     (allowConfirmOrder ? " 請確認是否仍要送出此筆訂單？" : " 請留意預算上限或調整商品數量。");
 
   pendingOverBudgetCheckout = allowConfirmOrder;
@@ -155,26 +217,94 @@ function checkOverBudgetNotice(totalAmount) {
 }
 
 /**
- * 單一基準商品推薦：Score(u, v) = w(u, v) + 15 * |T_u ∩ T_v|
+ * 尋找兩步路徑（R^2 關係合成）：u -> m -> v 的最高加權二階分數
+ */
+function findBestTwoStepPath(sourceId, targetId) {
+  const activeMap = new Map(getActiveProducts().map(p => [p.id, p]));
+  const firstHopMap = state.relations[sourceId] || {};
+  let best = null;
+
+  for (const [midId, w1Raw] of Object.entries(firstHopMap)) {
+    if (midId === sourceId || midId === targetId) continue;
+    const midProd = activeMap.get(midId);
+    if (!midProd) continue;
+    const w1 = Number(w1Raw) || 0;
+    const w2 = Number((state.relations[midId] && state.relations[midId][targetId]) || 0);
+    if (w1 > 0 && w2 > 0) {
+      // R^2 合成加分：依兩段權重乘積縮放，上限 40 分
+      const hopScore = Math.min(40, Math.round((w1 * w2) / 250));
+      if (!best || hopScore > best.hopScore) {
+        best = {
+          midId,
+          midName: midProd.name,
+          w1,
+          w2,
+          hopScore
+        };
+      }
+    }
+  }
+
+  return best;
+}
+
+/**
+ * 計算歷史瀏覽集合 H 對候選商品的標籤交集加分
+ */
+function computeHistoryBonus(cand, excludeIds = new Set()) {
+  if (!state.useHistoryInRec || state.browsingHistory.length === 0) {
+    return { bonus: 0, matchedHistNames: [] };
+  }
+  const candSet = new Set(cand.tags.map(t => t.trim()));
+  let bonus = 0;
+  const matchedHistNames = [];
+
+  for (const hId of state.browsingHistory.slice(0, 4)) {
+    if (excludeIds.has(hId) || hId === cand.id) continue;
+    const hProd = getProductById(hId);
+    if (!hProd || !hProd.active) continue;
+    const shared = hProd.tags.filter(t => candSet.has(t.trim()));
+    if (shared.length > 0) {
+      bonus += shared.length * 6;
+      matchedHistNames.push(hProd.name);
+    }
+  }
+
+  return {
+    bonus: Math.min(24, bonus),
+    matchedHistNames: [...new Set(matchedHistNames)]
+  };
+}
+
+/**
+ * 單一基準商品推薦：直接邊 w(u,v) + 兩步路徑 (R^2) + 集合標籤交集 + 歷史瀏覽加分
  */
 function getRecommendationsForSingle(baseId) {
   const base = getProductById(baseId);
-  if (!base) return [];
+  if (!base || !base.active) return [];
 
   const baseSet = new Set(base.tags.map(t => t.trim()));
   const directEdges = state.relations[baseId] || {};
+  const excludeSet = new Set([baseId]);
 
-  return state.products
+  return getActiveProducts()
     .filter(cand => cand.id !== baseId)
     .map(cand => {
       const candSet = new Set(cand.tags.map(t => t.trim()));
       const sharedTags = [...baseSet].filter(tag => candSet.has(tag));
       const directScore = Number(directEdges[cand.id] || 0);
       const setBonus = sharedTags.length * 15;
-      const totalScore = directScore + setBonus;
+      const twoStep = findBestTwoStepPath(baseId, cand.id);
+      const twoStepBonus = twoStep ? twoStep.hopScore : 0;
+      const histInfo = computeHistoryBonus(cand, excludeSet);
+
+      const totalScore = directScore + setBonus + twoStepBonus + histInfo.bonus;
       const reasons = [];
-      if (directScore > 0) reasons.push(`關聯邊 ${directScore} 分`);
+      if (directScore > 0) reasons.push(`直接邊 ${directScore} 分`);
+      if (twoStep) reasons.push(`兩步路徑 ${base.name} → ${twoStep.midName} → ${cand.name} +${twoStepBonus} 分`);
       if (sharedTags.length > 0) reasons.push(`交集標籤 {${sharedTags.join(", ")}} +${setBonus} 分`);
+      if (histInfo.bonus > 0) reasons.push(`瀏覽軌跡(${histInfo.matchedHistNames.join("、")}) +${histInfo.bonus} 分`);
+
       return {
         product: cand,
         totalScore,
@@ -186,17 +316,17 @@ function getRecommendationsForSingle(baseId) {
 }
 
 /**
- * 多商品購物車合併推薦：累加購物車內每件商品對候選商品的關聯邊與交集標籤加分（排除已在購物車者）
+ * 多商品購物車合併推薦
  */
 function getRecommendationsForCart() {
   const cartIds = new Set(state.cart.map(c => c.productId));
   const sources = state.cart
     .map(c => ({ prod: getProductById(c.productId), qty: c.qty }))
-    .filter(x => x.prod);
+    .filter(x => x.prod && x.prod.active);
 
   if (sources.length === 0) return [];
 
-  return state.products
+  return getActiveProducts()
     .filter(cand => !cartIds.has(cand.id))
     .map(cand => {
       const candSet = new Set(cand.tags.map(t => t.trim()));
@@ -208,15 +338,24 @@ function getRecommendationsForCart() {
         const shared = [...srcSet].filter(tag => candSet.has(tag));
         const edge = Number((state.relations[src.id] && state.relations[src.id][cand.id]) || 0);
         const bonus = shared.length * 15;
-        const itemContribution = (edge + bonus) * Math.min(2, qty);
+        const twoStep = findBestTwoStepPath(src.id, cand.id);
+        const hopBonus = twoStep ? twoStep.hopScore : 0;
+        const itemContribution = (edge + bonus + hopBonus) * Math.min(2, qty);
 
         if (itemContribution > 0) {
           totalScore += itemContribution;
           const parts = [];
           if (edge > 0) parts.push(`邊 ${edge}`);
+          if (hopBonus > 0) parts.push(`R²經${twoStep.midName} +${hopBonus}`);
           if (shared.length > 0) parts.push(`交集 {${shared.join(",")}} +${bonus}`);
           contributors.push(`${src.name}（${parts.join("、")}）`);
         }
+      }
+
+      const histInfo = computeHistoryBonus(cand, cartIds);
+      totalScore += histInfo.bonus;
+      if (histInfo.bonus > 0) {
+        contributors.push(`瀏覽軌跡 +${histInfo.bonus}`);
       }
 
       return {
@@ -247,7 +386,7 @@ function renderProducts() {
   const grid = document.getElementById("productGrid");
   const q = state.searchQuery.trim().toLowerCase();
 
-  const filtered = state.products.filter(p => {
+  const filtered = getActiveProducts().filter(p => {
     const matchCat = state.selectedCategory === "全部" || p.category === state.selectedCategory;
     const matchSearch =
       !q ||
@@ -258,7 +397,7 @@ function renderProducts() {
   });
 
   if (filtered.length === 0) {
-    grid.innerHTML = `<p class="muted">找不到符合條件的商品。</p>`;
+    grid.innerHTML = `<p class="muted">找不到符合條件的上架商品。</p>`;
     return;
   }
 
@@ -288,6 +427,40 @@ function renderProducts() {
     .join("");
 }
 
+function renderBrowsingHistory() {
+  const container = document.getElementById("historyList");
+  const chk = document.getElementById("useHistoryInRec");
+  if (!container) return;
+  if (chk) chk.checked = state.useHistoryInRec;
+
+  const items = state.browsingHistory
+    .map(id => getProductById(id))
+    .filter(p => p && p.active);
+
+  if (items.length === 0) {
+    container.innerHTML = `<span class="muted">尚無瀏覽紀錄</span>`;
+    return;
+  }
+
+  container.innerHTML = items
+    .map(
+      p => `<button type="button" class="tag history-chip" style="border:none;cursor:pointer;" data-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button>`
+    )
+    .join("");
+
+  container.querySelectorAll(".history-chip").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.id;
+      state.selectedProductId = id;
+      state.recMode = "single";
+      recordBrowsingHistory(id);
+      renderProducts();
+      renderBrowsingHistory();
+      renderRecommendations();
+    });
+  });
+}
+
 function renderRecommendations() {
   const list = document.getElementById("recommendationList");
   const badge = document.getElementById("activeBaseBadge");
@@ -315,7 +488,7 @@ function renderRecommendations() {
       return;
     }
     badge.textContent = `基準：${base.name}`;
-    ctxText.textContent = `根據「${base.name}」（${base.category}）的關聯分數與集合交集計算：`;
+    ctxText.textContent = `根據「${base.name}」（${base.category}）的關聯分數、兩步路徑與集合交集計算：`;
     recs = getRecommendationsForSingle(base.id);
   }
 
@@ -349,7 +522,7 @@ function renderRecommendations() {
 
 function addToCart(productId) {
   const prod = getProductById(productId);
-  if (!prod || prod.stock <= 0) return;
+  if (!prod || !prod.active || prod.stock <= 0) return;
 
   const existing = state.cart.find(item => item.productId === productId);
   const currentQty = existing ? existing.qty : 0;
@@ -365,7 +538,7 @@ function addToCart(productId) {
   }
 
   renderCart();
-  checkOverBudgetNotice(getCartTotalAmount());
+  checkOverBudgetNotice(computeCartPricing().finalTotal);
   if (state.recMode === "cart") {
     renderRecommendations();
   }
@@ -388,7 +561,7 @@ function changeCartQty(productId, delta) {
   }
 
   renderCart();
-  checkOverBudgetNotice(getCartTotalAmount());
+  checkOverBudgetNotice(computeCartPricing().finalTotal);
   if (state.recMode === "cart") {
     renderRecommendations();
   }
@@ -400,9 +573,12 @@ function renderCart() {
   const countEl = document.getElementById("cartCount");
   const totalEl = document.getElementById("cartTotal");
   const diffEl = document.getElementById("budgetDiff");
+  const breakdownEl = document.getElementById("priceBreakdownText");
+  const promoInput = document.getElementById("promoInput");
 
-  let totalQty = 0;
-  let totalAmount = 0;
+  if (promoInput && document.activeElement !== promoInput) {
+    promoInput.value = state.appliedPromo;
+  }
 
   if (state.cart.length === 0) {
     container.innerHTML = `<p class="muted">購物車目前是空的，歡迎挑選商品或參考下方關聯推薦。</p>`;
@@ -412,13 +588,11 @@ function renderCart() {
         const prod = getProductById(entry.productId);
         if (!prod) return "";
         const subtotal = prod.price * entry.qty;
-        totalQty += entry.qty;
-        totalAmount += subtotal;
 
         return `
           <div class="cart-row">
             <div>
-              <div><strong>${escapeHtml(prod.name)}</strong></div>
+              <div><strong>${escapeHtml(prod.name)}</strong>${!prod.active ? ` <span class="score-pill">已下架</span>` : ""}</div>
               <div class="muted">${formatPrice(prod.price)} × ${entry.qty} = <strong>${formatPrice(subtotal)}</strong></div>
             </div>
             <div class="qty-controls">
@@ -432,30 +606,51 @@ function renderCart() {
       .join("");
   }
 
+  const pricing = computeCartPricing();
   const budget = Math.max(0, Number(state.budget) || 0);
-  const diff = budget - totalAmount;
+  const diff = budget - pricing.finalTotal;
 
-  countEl.textContent = `${totalQty} 件`;
-  totalEl.textContent = formatPrice(totalAmount);
+  countEl.textContent = `${pricing.itemCount} 件`;
+  totalEl.textContent = formatPrice(pricing.finalTotal);
   diffEl.textContent = `${diff >= 0 ? "+" : "-"}${formatPrice(Math.abs(diff))}`;
 
-  if (totalAmount > budget) {
+  if (breakdownEl) {
+    breakdownEl.textContent =
+      `商品小計 ${formatPrice(pricing.subtotal)}｜折扣 ${pricing.promoLabel}｜運費 ${formatPrice(pricing.shippingFee)}` +
+      (pricing.itemCount > 0 && pricing.shippingFee === 0 ? "（已享免運）" : `（滿 ${formatPrice(FREE_SHIPPING_THRESHOLD)} 免運）`);
+  }
+
+  if (pricing.finalTotal > budget) {
     alertBox.className = "alert alert-over";
-    alertBox.textContent = `⚠️ 預算警示：購物車總額（${formatPrice(totalAmount)}）已超出預算上限（${formatPrice(budget)}）${formatPrice(totalAmount - budget)}！`;
+    alertBox.textContent = `⚠️ 預算警示：實付總額（${formatPrice(pricing.finalTotal)}）已超出預算上限（${formatPrice(budget)}）${formatPrice(pricing.finalTotal - budget)}！`;
   } else {
     alertBox.className = "alert alert-ok";
     alertBox.textContent = `✅ 預算合規：目前剩餘可用預算 ${formatPrice(diff)}（上限 ${formatPrice(budget)}）。`;
   }
 }
 
+function handleApplyPromo() {
+  const input = document.getElementById("promoInput");
+  const code = (input ? input.value : "").trim().toUpperCase();
+  const validCodes = ["", "SMART200", "CAMP10", "FREESHIP"];
+  if (!validCodes.includes(code)) {
+    showFeedback("checkoutFeedback", `無效的折扣碼「${code}」，可使用 SMART200、CAMP10 或 FREESHIP。`, false);
+    return;
+  }
+  state.appliedPromo = code;
+  renderCart();
+  checkOverBudgetNotice(computeCartPricing().finalTotal);
+  showFeedback("checkoutFeedback", code ? `已套用折扣碼 ${code}。` : "已清除折扣碼。", true);
+}
+
 function handleCheckout(e) {
   e.preventDefault();
 
+  const pricing = computeCartPricing();
   const budget = Math.max(0, Number(state.budget) || 0);
-  const currentTotal = getCartTotalAmount();
 
-  if (currentTotal > budget && !pendingOverBudgetCheckout) {
-    openOverBudgetModal(currentTotal, budget, true);
+  if (pricing.finalTotal > budget && !pendingOverBudgetCheckout) {
+    openOverBudgetModal(pricing.finalTotal, budget, true);
     return;
   }
   pendingOverBudgetCheckout = false;
@@ -470,12 +665,15 @@ function handleCheckout(e) {
   const buyerAddress = document.getElementById("buyerAddress").value.trim();
 
   const items = [];
-  let total = 0;
 
   for (const entry of state.cart) {
     const prod = getProductById(entry.productId);
-    if (!prod || entry.qty > prod.stock) {
-      showFeedback("checkoutFeedback", `商品「${prod ? prod.name : entry.productId}」庫存不足，請調整數量。`, false);
+    if (!prod || !prod.active) {
+      showFeedback("checkoutFeedback", `商品「${prod ? prod.name : entry.productId}」目前已下架，請移除後再結帳。`, false);
+      return;
+    }
+    if (entry.qty > prod.stock) {
+      showFeedback("checkoutFeedback", `商品「${prod.name}」庫存不足，請調整數量。`, false);
       return;
     }
     items.push({
@@ -485,7 +683,6 @@ function handleCheckout(e) {
       qty: entry.qty,
       subtotal: prod.price * entry.qty
     });
-    total += prod.price * entry.qty;
   }
 
   for (const it of items) {
@@ -500,8 +697,12 @@ function handleCheckout(e) {
     buyerEmail,
     buyerAddress,
     budget: state.budget,
-    overBudget: total > state.budget,
-    total,
+    overBudget: pricing.finalTotal > budget,
+    subtotal: pricing.subtotal,
+    discount: pricing.discount,
+    promoCode: pricing.promoLabel,
+    shippingFee: pricing.shippingFee,
+    total: pricing.finalTotal,
     status: "待處理",
     items
   };
@@ -517,6 +718,54 @@ function handleCheckout(e) {
   document.getElementById("checkoutForm").reset();
   renderAll();
   showFeedback("checkoutFeedback", `🎉 訂單 ${order.orderId} 已送出！可在下方「4. 客人訂單狀態查詢」追蹤進度。`, true);
+}
+
+/* ==================== 訂單明細收據檢視與列印 ==================== */
+
+function openReceiptModal(orderId) {
+  const ord = state.orders.find(o => o.orderId === orderId);
+  const modal = document.getElementById("receiptModal");
+  const body = document.getElementById("receiptBody");
+  if (!ord || !modal || !body) return;
+
+  const rowsHtml = (ord.items || [])
+    .map(
+      i =>
+        `<tr><td>${escapeHtml(i.name)} (${escapeHtml(i.productId)})</td><td style="text-align:right;">${formatPrice(i.price)}</td><td style="text-align:center;">× ${i.qty}</td><td style="text-align:right;">${formatPrice(i.subtotal)}</td></tr>`
+    )
+    .join("");
+
+  body.innerHTML = `
+    <div style="margin-bottom:8px;"><strong>SmartPick 智慧購物明細收據</strong></div>
+    <div class="muted">訂單編號：<strong>${escapeHtml(ord.orderId)}</strong>｜狀態：${escapeHtml(ord.status)}</div>
+    <div class="muted">下單時間：${escapeHtml(ord.createdAt)}</div>
+    <div class="muted">收件人：${escapeHtml(ord.buyerName)}（${escapeHtml(ord.buyerEmail)}）</div>
+    <div class="muted" style="margin-bottom:10px;">配送地址：${escapeHtml(ord.buyerAddress)}</div>
+    <table style="width:100%;border-collapse:collapse;font-size:0.86rem;">
+      <thead>
+        <tr style="border-bottom:1px solid #cbd5e1;">
+          <th style="text-align:left;padding:4px 0;">商品</th>
+          <th style="text-align:right;padding:4px 0;">單價</th>
+          <th style="text-align:center;padding:4px 0;">數量</th>
+          <th style="text-align:right;padding:4px 0;">小計</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+    <hr style="border:none;border-top:1px solid #cbd5e1;margin:10px 0;" />
+    <div style="display:flex;justify-content:space-between;"><span>商品小計</span><span>${formatPrice(ord.subtotal ?? ord.total)}</span></div>
+    <div style="display:flex;justify-content:space-between;"><span>折扣優惠（${escapeHtml(ord.promoCode || "無")}）</span><span>-${formatPrice(ord.discount || 0)}</span></div>
+    <div style="display:flex;justify-content:space-between;"><span>運費</span><span>${formatPrice(ord.shippingFee || 0)}</span></div>
+    <div style="display:flex;justify-content:space-between;font-weight:800;font-size:1rem;margin-top:6px;">
+      <span>實付總額</span><span class="prod-price">${formatPrice(ord.total)}</span>
+    </div>
+  `;
+
+  modal.classList.add("open");
+}
+
+function closeReceiptModal() {
+  document.getElementById("receiptModal")?.classList.remove("open");
 }
 
 /* ==================== 客人訂單狀態查詢與取消 ==================== */
@@ -536,9 +785,6 @@ function getStatusBadgeClass(status) {
   }
 }
 
-/**
- * 僅「待處理」訂單可取消，並自動補回商品庫存
- */
 function cancelClientOrder(orderId) {
   const ord = state.orders.find(o => o.orderId === orderId);
   if (!ord) return;
@@ -620,7 +866,10 @@ function renderClientOrderResults() {
             </div>
             <div style="text-align:right;">
               <div class="prod-price">${formatPrice(ord.total)}</div>
-              <div style="margin-top:6px;">${actionHtml}</div>
+              <div style="margin-top:6px;display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;">
+                <button type="button" class="btn-sm" onclick="openReceiptModal('${escapeHtml(ord.orderId)}')">檢視收據</button>
+                ${actionHtml}
+              </div>
             </div>
           </div>
           <div style="font-size:0.88rem;">
@@ -634,6 +883,127 @@ function renderClientOrderResults() {
 }
 
 /* ==================== 店端管理後台功能 ==================== */
+
+function renderMerchantStats() {
+  const grid = document.getElementById("merchantStatsGrid");
+  if (!grid) return;
+
+  const totalProd = state.products.length;
+  const activeProd = state.products.filter(p => p.active).length;
+
+  let edgeCount = 0;
+  for (const targets of Object.values(state.relations)) {
+    for (const score of Object.values(targets || {})) {
+      if (Number(score) > 0) edgeCount++;
+    }
+  }
+
+  const validOrders = state.orders.filter(o => o.status !== "已取消");
+  const totalRevenue = validOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+
+  const statusCounts = {
+    待處理: 0,
+    備貨中: 0,
+    已出貨: 0,
+    已完成: 0,
+    已取消: 0
+  };
+  for (const o of state.orders) {
+    if (Object.prototype.hasOwnProperty.call(statusCounts, o.status)) {
+      statusCounts[o.status]++;
+    }
+  }
+
+  grid.innerHTML = `
+    <div class="stat-box"><span>商品總數（上架中）</span><strong>${totalProd}（${activeProd} 上架）</strong></div>
+    <div class="stat-box"><span>有向關聯邊數量</span><strong>${edgeCount} 條</strong></div>
+    <div class="stat-box"><span>累計有效訂單金額</span><strong class="prod-price">${formatPrice(totalRevenue)}</strong></div>
+    <div class="stat-box"><span>待處理 / 備貨中</span><strong>${statusCounts["待處理"]} / ${statusCounts["備貨中"]}</strong></div>
+    <div class="stat-box"><span>已出貨 / 已完成 / 已取消</span><strong>${statusCounts["已出貨"]} / ${statusCounts["已完成"]} / ${statusCounts["已取消"]}</strong></div>
+  `;
+}
+
+function renderMerchantProducts() {
+  const list = document.getElementById("merchantProductList");
+  const badge = document.getElementById("merchantProdCountBadge");
+  if (!list) return;
+  if (badge) badge.textContent = `共 ${state.products.length} 項商品`;
+
+  list.innerHTML = state.products
+    .map(p => {
+      const safeId = escapeHtml(p.id);
+      return `
+        <div class="merchant-prod-row">
+          <div>
+            <span class="prod-cat">${escapeHtml(p.category)}</span>
+            <strong>${escapeHtml(p.name)}</strong>
+            <span class="muted">（${safeId}）</span>
+            <span class="pill">${p.active ? "上架中" : "已下架"}</span>
+          </div>
+          <div class="merchant-prod-inputs">
+            <label class="muted">單價：
+              <input id="editPrice-${safeId}" type="number" min="1" value="${p.price}" />
+            </label>
+            <label class="muted">庫存：
+              <input id="editStock-${safeId}" type="number" min="0" value="${p.stock}" />
+            </label>
+            <label class="muted">標籤：
+              <input id="editTags-${safeId}" type="text" value="${escapeHtml((p.tags || []).join(", "))}" />
+            </label>
+            <button type="button" class="btn-sm" onclick="restockProduct('${safeId}', 10)">+10 補貨</button>
+            <button type="button" class="btn-secondary" style="padding:6px 10px;font-size:0.8rem;" onclick="saveMerchantProductEdit('${safeId}')">儲存修改</button>
+            <button type="button" class="btn-sm" onclick="toggleProductActive('${safeId}')">${p.active ? "下架" : "上架"}</button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function restockProduct(productId, addQty) {
+  const prod = getProductById(productId);
+  if (!prod) return;
+  prod.stock = Math.max(0, Number(prod.stock) || 0) + addQty;
+  saveState();
+  renderAll();
+  showFeedback("addProductFeedback", `✅ 已為「${prod.name}」補貨 +${addQty} 件（目前庫存 ${prod.stock}）。`, true);
+}
+
+function saveMerchantProductEdit(productId) {
+  const prod = getProductById(productId);
+  if (!prod) return;
+  const priceEl = document.getElementById(`editPrice-${productId}`);
+  const stockEl = document.getElementById(`editStock-${productId}`);
+  const tagsEl = document.getElementById(`editTags-${productId}`);
+
+  const nextPrice = Math.max(1, Number(priceEl?.value) || prod.price);
+  const nextStock = Math.max(0, Number(stockEl?.value) ?? prod.stock);
+  const nextTags = (tagsEl?.value || "")
+    .split(",")
+    .map(t => t.trim())
+    .filter(Boolean);
+
+  prod.price = nextPrice;
+  prod.stock = nextStock;
+  prod.tags = nextTags.length > 0 ? [...new Set(nextTags)] : [prod.category];
+
+  saveState();
+  renderAll();
+  showFeedback("addProductFeedback", `✅ 已更新商品「${prod.name}」的單價、庫存與標籤。`, true);
+}
+
+function toggleProductActive(productId) {
+  const prod = getProductById(productId);
+  if (!prod) return;
+  prod.active = !prod.active;
+  if (!prod.active && state.selectedProductId === productId) {
+    const firstActive = getActiveProducts()[0];
+    if (firstActive) state.selectedProductId = firstActive.id;
+  }
+  saveState();
+  renderAll();
+  showFeedback("addProductFeedback", `✅ 「${prod.name}」已設為${prod.active ? "上架中" : "已下架"}。`, true);
+}
 
 function handleAddProduct(e) {
   e.preventDefault();
@@ -659,7 +1029,7 @@ function handleAddProduct(e) {
   const tags = [...new Set(tagsRaw.split(",").map(s => s.trim()).filter(Boolean))];
   if (tags.length === 0) tags.push(category);
 
-  state.products.push({ id, name, category, price, stock, tags });
+  state.products.push({ id, name, category, price, stock, active: true, tags });
   saveState();
 
   document.getElementById("addProductForm").reset();
@@ -704,6 +1074,7 @@ function handleSaveRelation(e) {
   saveState();
   renderRelationsList();
   renderRelationGraph();
+  renderMerchantStats();
   renderRecommendations();
   showFeedback("relationFeedback", `✅ 已更新關聯分數：${srcId} → ${tgtId}（${score} 分）。`, true);
 }
@@ -752,6 +1123,7 @@ function deleteRelation(srcId, tgtId) {
     saveState();
     renderRelationsList();
     renderRelationGraph();
+    renderMerchantStats();
     renderRecommendations();
   }
 }
@@ -934,7 +1306,7 @@ function exportProductsJson() {
 }
 
 function exportProductsCsv() {
-  const headers = ["id", "name", "category", "price", "stock", "tags", "relations_json"];
+  const headers = ["id", "name", "category", "price", "stock", "active", "tags", "relations_json"];
   const lines = [headers.map(csvEscape).join(",")];
   for (const p of state.products) {
     lines.push(
@@ -944,6 +1316,7 @@ function exportProductsCsv() {
         p.category,
         p.price,
         p.stock,
+        p.active !== false ? "true" : "false",
         (p.tags || []).join("|"),
         JSON.stringify(state.relations[p.id] || {})
       ]
@@ -985,6 +1358,7 @@ function importProductsJsonFile(file) {
           category: String(item.category || "居家生活").trim(),
           price: Math.max(1, Number(item.price) || 100),
           stock: Math.max(0, Number(item.stock) || 0),
+          active: item.active !== false,
           tags: Array.isArray(item.tags) ? item.tags.map(String) : []
         });
         added++;
@@ -1020,7 +1394,7 @@ function importProductsCsvFile(file) {
 
       for (let i = 1; i < lines.length; i++) {
         const cols = parseCsvLine(lines[i]);
-        const [id, name, category, price, stock, tagsStr, relStr] = cols;
+        const [id, name, category, price, stock, activeStr, tagsStr, relStr] = cols;
         if (!id || !name) {
           skipped++;
           continue;
@@ -1040,6 +1414,7 @@ function importProductsCsvFile(file) {
           category: (category || "居家生活").trim(),
           price: Math.max(1, Number(price) || 100),
           stock: Math.max(0, Number(stock) || 0),
+          active: String(activeStr).trim().toLowerCase() !== "false",
           tags: (tagsStr || "").split("|").map(t => t.trim()).filter(Boolean)
         });
         if (relStr) {
@@ -1114,6 +1489,10 @@ function importOrdersJsonFile(file) {
             buyerAddress: String(ord.buyerAddress || ""),
             budget: Number(ord.budget) || 8000,
             overBudget: Boolean(ord.overBudget),
+            subtotal: Number(ord.subtotal ?? ord.total) || 0,
+            discount: Number(ord.discount) || 0,
+            promoCode: String(ord.promoCode || "無"),
+            shippingFee: Number(ord.shippingFee) || 0,
             total: Number(ord.total) || 0,
             status: String(ord.status || "待處理"),
             items: Array.isArray(ord.items) ? ord.items : []
@@ -1123,8 +1502,7 @@ function importOrdersJsonFile(file) {
       }
 
       saveState();
-      renderOrders();
-      renderClientOrderResults();
+      renderAll();
       showFeedback("ioFeedback", `✅ 訂單 JSON 匯入完成：新增 ${added} 筆訂單。`, true);
     } catch {
       showFeedback("ioFeedback", "❌ 訂單 JSON 檔案格式錯誤，無法匯入。", false);
@@ -1158,6 +1536,7 @@ function importOrdersCsvFile(file) {
               return { productId: "CSV", name, price: 0, qty, subtotal: 0 };
             });
 
+          const totalNum = Number(total) || 0;
           state.orders.unshift({
             orderId: orderId.trim(),
             createdAt: (createdAt || new Date().toLocaleString("zh-TW")).trim(),
@@ -1166,7 +1545,11 @@ function importOrdersCsvFile(file) {
             buyerAddress: (buyerAddress || "").trim(),
             budget: 8000,
             overBudget: false,
-            total: Number(total) || 0,
+            subtotal: totalNum,
+            discount: 0,
+            promoCode: "無",
+            shippingFee: 0,
+            total: totalNum,
             status: (status || "待處理").trim(),
             items: parsedItems
           });
@@ -1175,8 +1558,7 @@ function importOrdersCsvFile(file) {
       }
 
       saveState();
-      renderOrders();
-      renderClientOrderResults();
+      renderAll();
       showFeedback("ioFeedback", `✅ 訂單 CSV 匯入完成：新增 ${added} 筆訂單。`, true);
     } catch {
       showFeedback("ioFeedback", "❌ 訂單 CSV 檔案格式錯誤，無法匯入。", false);
@@ -1213,13 +1595,16 @@ function renderOrders() {
         </div>
         <div style="text-align:right;">
           <div class="prod-price">${formatPrice(ord.total)}</div>
-          <select onchange="updateOrderStatus('${escapeHtml(ord.orderId)}', this.value)" style="margin-top:6px;">
-            <option value="待處理" ${ord.status === "待處理" ? "selected" : ""}>待處理</option>
-            <option value="備貨中" ${ord.status === "備貨中" ? "selected" : ""}>備貨中</option>
-            <option value="已出貨" ${ord.status === "已出貨" ? "selected" : ""}>已出貨</option>
-            <option value="已完成" ${ord.status === "已完成" ? "selected" : ""}>已完成</option>
-            <option value="已取消" ${ord.status === "已取消" ? "selected" : ""}>已取消</option>
-          </select>
+          <div style="margin-top:6px;display:flex;gap:6px;justify-content:flex-end;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="btn-sm" onclick="openReceiptModal('${escapeHtml(ord.orderId)}')">檢視收據</button>
+            <select onchange="updateOrderStatus('${escapeHtml(ord.orderId)}', this.value)">
+              <option value="待處理" ${ord.status === "待處理" ? "selected" : ""}>待處理</option>
+              <option value="備貨中" ${ord.status === "備貨中" ? "selected" : ""}>備貨中</option>
+              <option value="已出貨" ${ord.status === "已出貨" ? "selected" : ""}>已出貨</option>
+              <option value="已完成" ${ord.status === "已完成" ? "selected" : ""}>已完成</option>
+              <option value="已取消" ${ord.status === "已取消" ? "selected" : ""}>已取消</option>
+            </select>
+          </div>
         </div>
       </div>
     `
@@ -1243,6 +1628,7 @@ function updateOrderStatus(orderId, newStatus) {
     renderProducts();
     renderOrders();
     renderClientOrderResults();
+    renderMerchantStats();
   }
 }
 
@@ -1273,6 +1659,8 @@ function switchView(viewName) {
     merchantView.classList.add("active");
     btnMerchant.classList.add("active");
     btnClient.classList.remove("active");
+    renderMerchantStats();
+    renderMerchantProducts();
     renderRelationsList();
     renderRelationGraph();
     renderOrders();
@@ -1281,6 +1669,7 @@ function switchView(viewName) {
     clientView.classList.add("active");
     btnClient.classList.add("active");
     btnMerchant.classList.remove("active");
+    renderBrowsingHistory();
     renderClientOrderResults();
   }
 }
@@ -1288,10 +1677,13 @@ function switchView(viewName) {
 function renderAll() {
   renderCategoryOptions();
   renderProducts();
+  renderBrowsingHistory();
   renderRecommendations();
   renderCart();
   renderClientOrderResults();
+  renderMerchantStats();
   populateRelationSelects();
+  renderMerchantProducts();
   renderRelationsList();
   renderRelationGraph();
   renderOrders();
@@ -1306,6 +1698,9 @@ function bindEvents() {
     localStorage.removeItem(STORAGE_KEYS.RELATIONS);
     localStorage.removeItem(STORAGE_KEYS.ORDERS);
     state.cart = [];
+    state.browsingHistory = ["PC-001"];
+    state.appliedPromo = "";
+    state.promoCode = "";
     state.graphFocusId = null;
     state.clientOrderQuery = "";
     lastNotifiedOverAmount = 0;
@@ -1327,6 +1722,11 @@ function bindEvents() {
     renderProducts();
   });
 
+  document.getElementById("useHistoryInRec")?.addEventListener("change", e => {
+    state.useHistoryInRec = e.target.checked;
+    renderRecommendations();
+  });
+
   document.getElementById("recModeSelect").addEventListener("change", e => {
     state.recMode = e.target.value;
     renderRecommendations();
@@ -1343,9 +1743,12 @@ function bindEvents() {
     const selectBtn = e.target.closest(".select-base-btn");
     if (selectBtn) {
       e.stopPropagation();
-      state.selectedProductId = selectBtn.dataset.id;
+      const id = selectBtn.dataset.id;
+      state.selectedProductId = id;
       state.recMode = "single";
+      recordBrowsingHistory(id);
       renderProducts();
+      renderBrowsingHistory();
       renderRecommendations();
       document.querySelector(".rec-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
@@ -1353,9 +1756,12 @@ function bindEvents() {
 
     const card = e.target.closest(".product-card");
     if (card) {
-      state.selectedProductId = card.dataset.id;
+      const id = card.dataset.id;
+      state.selectedProductId = id;
       state.recMode = "single";
+      recordBrowsingHistory(id);
       renderProducts();
+      renderBrowsingHistory();
       renderRecommendations();
     }
   });
@@ -1370,12 +1776,19 @@ function bindEvents() {
   document.getElementById("budgetInput").addEventListener("input", e => {
     state.budget = Math.max(0, Number(e.target.value) || 0);
     renderCart();
-    checkOverBudgetNotice(getCartTotalAmount());
+    checkOverBudgetNotice(computeCartPricing().finalTotal);
+  });
+
+  document.getElementById("btnApplyPromo")?.addEventListener("click", handleApplyPromo);
+  document.getElementById("promoInput")?.addEventListener("keydown", e => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleApplyPromo();
+    }
   });
 
   document.getElementById("checkoutForm").addEventListener("submit", handleCheckout);
 
-  // 客人訂單查詢事件
   document.getElementById("orderLookupForm")?.addEventListener("submit", e => {
     e.preventDefault();
     state.clientOrderQuery = document.getElementById("orderLookupInput")?.value || "";
@@ -1436,6 +1849,10 @@ function bindEvents() {
     closeOverBudgetModal();
     document.getElementById("checkoutForm")?.requestSubmit();
   });
+
+  // 收據彈窗按鈕
+  document.getElementById("btnCloseReceipt")?.addEventListener("click", closeReceiptModal);
+  document.getElementById("btnPrintReceipt")?.addEventListener("click", () => window.print());
 }
 
 // 初始化執行
