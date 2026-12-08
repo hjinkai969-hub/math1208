@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智慧商品關聯推薦系統 SmartPick</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div>
+        <h1>智慧商品關聯推薦系統 <span class="badge">SmartPick</span></h1>
+        <p class="subtitle">結合集合論、二元關係與加權關聯圖的多品類智慧購物＆店端管理平台</p>
+      </div>
+      <nav class="mode-switch" aria-label="視角切換">
+        <button id="btnClientView" class="nav-btn active" type="button">🛍️ 用戶端購物</button>
+        <button id="btnMerchantView" class="nav-btn" type="button">🏪 店端管理後台</button>
+        <button id="btnResetDemo" class="nav-btn ghost" type="button" title="還原預設商品與訂單資料">↺ 重置示範資料</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== 用戶端視角 ==================== -->
+    <section id="clientView" class="view active">
+      <div class="client-layout">
+        <!-- 左側：商品篩選、商品目錄與關聯推薦 -->
+        <div class="catalog-column">
+          <div class="card">
+            <div class="card-header-row">
+              <h2>1. 選擇主商品與類別</h2>
+              <div class="filter-group">
+                <label for="categoryFilter">品類：</label>
+                <select id="categoryFilter"></select>
+                <input id="searchInput" type="text" placeholder="搜尋商品名稱或標籤..." />
+              </div>
+            </div>
+            <div id="productGrid" class="product-grid"></div>
+          </div>
+
+          <div class="card rec-card">
+            <div class="card-header-row">
+              <div>
+                <h2>2. 智慧關聯推薦（依關聯分數排序）</h2>
+                <p id="recContextText" class="muted">點擊上方任一商品，系統將依加權關聯圖與集合交集計算推薦分數。</p>
+              </div>
+              <span id="activeBaseBadge" class="pill">尚未選定基準商品</span>
+            </div>
+            <div id="recommendationList" class="rec-list"></div>
+          </div>
+        </div>
+
+        <!-- 右側：預算設定、購物車與結帳表單 -->
+        <aside class="cart-column">
+          <div class="card">
+            <h2>3. 預算設定與購物車</h2>
+            <div class="budget-box">
+              <label for="budgetInput">消費預算上限（NT$）：</label>
+              <input id="budgetInput" type="number" min="0" step="100" value="8000" />
+            </div>
+
+            <div id="budgetAlert" class="alert alert-ok" role="status">
+              目前尚未加入商品，預算剩餘 NT$ 8,000。
+            </div>
+
+            <div class="summary-metrics">
+              <div><span>已選件數</span><strong id="cartCount">0 件</strong></div>
+              <div><span>購物車總額</span><strong id="cartTotal">NT$ 0</strong></div>
+              <div><span>預算差額</span><strong id="budgetDiff">+NT$ 8,000</strong></div>
+            </div>
+
+            <div id="cartItems" class="cart-items"></div>
+
+            <form id="checkoutForm" class="checkout-form">
+              <h3>結帳送出訂單</h3>
+              <div class="form-field">
+                <label for="buyerName">收件人姓名 *</label>
+                <input id="buyerName" type="text" required placeholder="例如：林同學" />
+              </div>
+              <div class="form-field">
+                <label for="buyerEmail">聯絡信箱或電話 *</label>
+                <input id="buyerEmail" type="text" required placeholder="例如：student@example.com" />
+              </div>
+              <div class="form-field">
+                <label for="buyerAddress">配送地址 / 取貨備註 *</label>
+                <input id="buyerAddress" type="text" required placeholder="例如：台中市霧峰區柳豐路..." />
+              </div>
+              <button id="btnCheckout" class="btn-primary" type="submit">送出訂單</button>
+              <div id="checkoutFeedback" class="feedback" aria-live="polite"></div>
+            </form>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== 店端管理後台視角 ==================== -->
+    <section id="merchantView" class="view">
+      <div class="merchant-grid">
+        <!-- 新增商品（含唯一性驗證） -->
+        <div class="card">
+          <h2>店端：新增商品（嚴格防重複）</h2>
+          <p class="muted">系統會檢查商品 ID 與商品名稱是否已存在，避免重複建檔。</p>
+          <form id="addProductForm" class="stack-form">
+            <div class="form-field">
+              <label for="newProdId">商品編號（唯一）*</label>
+              <input id="newProdId" type="text" required placeholder="例如：CAMP-009" />
+            </div>
+            <div class="form-field">
+              <label for="newProdName">商品名稱（唯一）*</label>
+              <input id="newProdName" type="text" required placeholder="例如：輕量摺疊月亮椅" />
+            </div>
+            <div class="form-field">
+              <label for="newProdCategory">所屬類別 *</label>
+              <select id="newProdCategory">
+                <option value="3C 電腦">3C 電腦</option>
+                <option value="露營用品">露營用品</option>
+                <option value="化妝保養">化妝保養</option>
+                <option value="廚房家電">廚房家電</option>
+                <option value="居家生活">居家生活</option>
+                <option value="運動健身">運動健身</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="newProdPrice">單價（NT$）*</label>
+              <input id="newProdPrice" type="number" min="1" step="1" required placeholder="例如：1280" />
+            </div>
+            <div class="form-field">
+              <label for="newProdStock">庫存數量 *</label>
+              <input id="newProdStock" type="number" min="0" step="1" required placeholder="例如：20" />
+            </div>
+            <div class="form-field">
+              <label for="newProdTags">集合特徵標籤（以逗號分隔，用於集合交集計算）</label>
+              <input id="newProdTags" type="text" placeholder="例如：戶外, 露營, 便攜, 休息" />
+            </div>
+            <button class="btn-primary" type="submit">＋ 新增至商品庫</button>
+            <div id="addProductFeedback" class="feedback" aria-live="polite"></div>
+          </form>
+        </div>
+
+        <!-- 設定有向關聯邊分數 -->
+        <div class="card">
+          <h2>店端：設定關聯分數（有向關係 $R$）</h2>
+          <p class="muted">調整「來源商品 → 推薦目標商品」的關聯分數（0～100），分數越高推薦排序越前面。</p>
+          <form id="relationForm" class="stack-form">
+            <div class="form-field">
+              <label for="relSourceSelect">來源商品（使用者選擇的商品）</label>
+              <select id="relSourceSelect"></select>
+            </div>
+            <div class="form-field">
+              <label for="relTargetSelect">關聯推薦目標商品</label>
+              <select id="relTargetSelect"></select>
+            </div>
+            <div class="form-field">
+              <label for="relScoreInput">關聯分數（0 ～ 100）*</label>
+              <input id="relScoreInput" type="number" min="0" max="100" step="1" required value="85" />
+            </div>
+            <button class="btn-secondary" type="submit">儲存關聯分數</button>
+            <div id="relationFeedback" class="feedback" aria-live="polite"></div>
+          </form>
+
+          <h3 class="sub-heading">目前關聯邊清單</h3>
+          <div id="relationList" class="relation-list"></div>
+        </div>
+      </div>
+
+      <!-- 店端訂單管理 -->
+      <div class="card full-width-card">
+        <div class="card-header-row">
+          <h2>店端：已送出訂單管理</h2>
+          <span id="orderStatsBadge" class="pill">共 0 筆訂單</span>
+        </div>
+        <div id="orderList" class="order-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
