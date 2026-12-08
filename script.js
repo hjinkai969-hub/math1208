@@ -1,9 +1,9 @@
 /**
  * 智慧商品關聯推薦系統 SmartPick
  * 離散數學核心模型：
- * 1. 集合論（Set Theory）：每位商品擁有特徵標籤集合 T_i，計算交集 |T_base ∩ T_cand| 與 Jaccard 相似度。
+ * 1. 集合論（Set Theory）：每位商品擁有特徵標籤集合 T_i，計算交集 |T_base ∩ T_cand| 加分。
  * 2. 有向關聯關係（Directed Relation R ⊆ P × P）：店端可設定「來源商品 -> 目標商品」的關聯分數 w(u, v) ∈ [0, 100]。
- * 3. 綜合關聯分數：Score(u, v) = w(u, v) + 15 * |T_u ∩ T_v|，依分數由高至低排序推薦。
+ * 3. 單品與多商品合併推薦：支援單一基準商品排序，以及購物車內多件商品累加計算。
  */
 
 const STORAGE_KEYS = {
@@ -50,7 +50,6 @@ const DEFAULT_PRODUCTS = [
   { id: "FIT-003", name: "彈力阻力帶五件組", category: "運動健身", price: 450, stock: 40, tags: ["運動", "健身", "肌力", "便攜"] }
 ];
 
-// 預設有向關聯分數：{ [sourceId]: { [targetId]: score } }
 const DEFAULT_RELATIONS = {
   "PC-001": { "PC-002": 95, "PC-003": 90, "PC-004": 90, "PC-005": 80 },
   "PC-002": { "PC-001": 85, "PC-003": 75, "PC-004": 75 },
@@ -73,6 +72,9 @@ let state = {
   selectedProductId: "PC-001",
   selectedCategory: "全部",
   searchQuery: "",
+  recMode: "single", // "single" | "cart"
+  graphCategory: "全部",
+  graphFocusId: null,
   budget: 8000,
   cart: [] // { productId, qty }
 };
@@ -106,9 +108,9 @@ function getProductById(id) {
 }
 
 /**
- * 集合交集與關聯分數計算
+ * 單一基準商品推薦：Score(u, v) = w(u, v) + 15 * |T_u ∩ T_v|
  */
-function getRecommendationsFor(baseId) {
+function getRecommendationsForSingle(baseId) {
   const base = getProductById(baseId);
   if (!base) return [];
 
@@ -123,12 +125,57 @@ function getRecommendationsFor(baseId) {
       const directScore = Number(directEdges[cand.id] || 0);
       const setBonus = sharedTags.length * 15;
       const totalScore = directScore + setBonus;
+      const reasons = [];
+      if (directScore > 0) reasons.push(`關聯邊 ${directScore} 分`);
+      if (sharedTags.length > 0) reasons.push(`交集標籤 {${sharedTags.join(", ")}} +${setBonus} 分`);
       return {
         product: cand,
-        directScore,
-        setBonus,
-        sharedTags,
-        totalScore
+        totalScore,
+        reasonText: reasons.join("；")
+      };
+    })
+    .filter(item => item.totalScore > 0)
+    .sort((a, b) => b.totalScore - a.totalScore || a.product.price - b.product.price);
+}
+
+/**
+ * 多商品購物車合併推薦：累加購物車內每件商品對候選商品的關聯邊與交集標籤加分（排除已在購物車者）
+ */
+function getRecommendationsForCart() {
+  const cartIds = new Set(state.cart.map(c => c.productId));
+  const sources = state.cart
+    .map(c => ({ prod: getProductById(c.productId), qty: c.qty }))
+    .filter(x => x.prod);
+
+  if (sources.length === 0) return [];
+
+  return state.products
+    .filter(cand => !cartIds.has(cand.id))
+    .map(cand => {
+      const candSet = new Set(cand.tags.map(t => t.trim()));
+      let totalScore = 0;
+      const contributors = [];
+
+      for (const { prod: src, qty } of sources) {
+        const srcSet = new Set(src.tags.map(t => t.trim()));
+        const shared = [...srcSet].filter(tag => candSet.has(tag));
+        const edge = Number((state.relations[src.id] && state.relations[src.id][cand.id]) || 0);
+        const bonus = shared.length * 15;
+        const itemContribution = (edge + bonus) * Math.min(2, qty);
+
+        if (itemContribution > 0) {
+          totalScore += itemContribution;
+          const parts = [];
+          if (edge > 0) parts.push(`邊 ${edge}`);
+          if (shared.length > 0) parts.push(`交集 {${shared.join(",")}} +${bonus}`);
+          contributors.push(`${src.name}（${parts.join("、")}）`);
+        }
+      }
+
+      return {
+        product: cand,
+        totalScore,
+        reasonText: contributors.length > 0 ? `合併來源：${contributors.join(" | ")}` : ""
       };
     })
     .filter(item => item.totalScore > 0)
@@ -137,9 +184,15 @@ function getRecommendationsFor(baseId) {
 
 function renderCategoryOptions() {
   const select = document.getElementById("categoryFilter");
+  const graphSelect = document.getElementById("graphCategoryFilter");
   const categories = ["全部", ...new Set(state.products.map(p => p.category))];
+
   select.innerHTML = categories
     .map(cat => `<option value="${escapeHtml(cat)}" ${state.selectedCategory === cat ? "selected" : ""}>${escapeHtml(cat)}</option>`)
+    .join("");
+
+  graphSelect.innerHTML = categories
+    .map(cat => `<option value="${escapeHtml(cat)}" ${state.graphCategory === cat ? "selected" : ""}>${escapeHtml(cat)}</option>`)
     .join("");
 }
 
@@ -192,37 +245,48 @@ function renderRecommendations() {
   const list = document.getElementById("recommendationList");
   const badge = document.getElementById("activeBaseBadge");
   const ctxText = document.getElementById("recContextText");
-  const base = getProductById(state.selectedProductId);
+  const modeSelect = document.getElementById("recModeSelect");
+  modeSelect.value = state.recMode;
 
-  if (!base) {
-    badge.textContent = "尚未選定基準商品";
-    list.innerHTML = `<p class="muted">請先選擇一件商品。</p>`;
-    return;
+  let recs = [];
+
+  if (state.recMode === "cart") {
+    badge.textContent = `合併模式（購物車 ${state.cart.length} 項）`;
+    if (state.cart.length === 0) {
+      ctxText.textContent = "目前購物車為空，加入多件商品後將合併計算關聯推薦分數。";
+      list.innerHTML = `<p class="muted">請先加入商品至購物車，或切換回「單一基準商品推薦」。</p>`;
+      return;
+    }
+    const names = state.cart.map(c => getProductById(c.productId)?.name).filter(Boolean);
+    ctxText.textContent = `依購物車內商品【${names.join("、")}】合併計算推薦分數：`;
+    recs = getRecommendationsForCart();
+  } else {
+    const base = getProductById(state.selectedProductId);
+    if (!base) {
+      badge.textContent = "尚未選定基準商品";
+      list.innerHTML = `<p class="muted">請先選擇一件商品。</p>`;
+      return;
+    }
+    badge.textContent = `基準：${base.name}`;
+    ctxText.textContent = `根據「${base.name}」（${base.category}）的關聯分數與集合交集計算：`;
+    recs = getRecommendationsForSingle(base.id);
   }
 
-  badge.textContent = `基準：${base.name}`;
-  ctxText.textContent = `根據「${base.name}」（${base.category}）的關聯分數與集合交集計算：`;
-
-  const recs = getRecommendationsFor(base.id);
   if (recs.length === 0) {
-    list.innerHTML = `<p class="muted">此商品目前尚無關聯推薦，可至「店端管理後台」新增關聯分數或特徵標籤。</p>`;
+    list.innerHTML = `<p class="muted">目前尚無符合的關聯推薦，可至「店端管理後台」新增關聯分數或特徵標籤。</p>`;
     return;
   }
 
   list.innerHTML = recs
     .map(item => {
       const p = item.product;
-      const reasonParts = [];
-      if (item.directScore > 0) reasonParts.push(`關聯邊 ${item.directScore} 分`);
-      if (item.sharedTags.length > 0) reasonParts.push(`交集標籤 {${item.sharedTags.join(", ")}} +${item.setBonus} 分`);
-
       return `
         <div class="rec-item">
           <div>
             <span class="prod-cat">${escapeHtml(p.category)}</span>
             <strong>${escapeHtml(p.name)}</strong>
             <span class="prod-price">（${formatPrice(p.price)}）</span>
-            <div class="muted">計算依據：${escapeHtml(reasonParts.join("；"))}</div>
+            <div class="muted">計算依據：${escapeHtml(item.reasonText)}</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
             <span class="score-pill">總分 ${item.totalScore}</span>
@@ -253,6 +317,9 @@ function addToCart(productId) {
     state.cart.push({ productId, qty: 1 });
   }
   renderCart();
+  if (state.recMode === "cart") {
+    renderRecommendations();
+  }
 }
 
 function changeCartQty(productId, delta) {
@@ -271,6 +338,9 @@ function changeCartQty(productId, delta) {
     state.cart[idx].qty = nextQty;
   }
   renderCart();
+  if (state.recMode === "cart") {
+    renderRecommendations();
+  }
 }
 
 function renderCart() {
@@ -284,7 +354,7 @@ function renderCart() {
   let totalAmount = 0;
 
   if (state.cart.length === 0) {
-    container.innerHTML = `<p class="muted">購物車目前是空的，歡迎挑選商品或參考右側／下方關聯推薦。</p>`;
+    container.innerHTML = `<p class="muted">購物車目前是空的，歡迎挑選商品或參考下方關聯推薦。</p>`;
   } else {
     container.innerHTML = state.cart
       .map(entry => {
@@ -357,7 +427,6 @@ function handleCheckout(e) {
     total += prod.price * entry.qty;
   }
 
-  // 扣減店端庫存
   for (const it of items) {
     const prod = getProductById(it.productId);
     if (prod) prod.stock -= it.qty;
@@ -396,7 +465,6 @@ function handleAddProduct(e) {
   const stock = Number(document.getElementById("newProdStock").value);
   const tagsRaw = document.getElementById("newProdTags").value;
 
-  // 唯一性驗證：編號與名稱皆不可重複
   const dupId = state.products.some(p => p.id.toLowerCase() === id.toLowerCase());
   if (dupId) {
     showFeedback("addProductFeedback", `❌ 商品編號「${id}」已存在，請使用唯一編號。`, false);
@@ -456,6 +524,7 @@ function handleSaveRelation(e) {
 
   saveState();
   renderRelationsList();
+  renderRelationGraph();
   renderRecommendations();
   showFeedback("relationFeedback", `✅ 已更新關聯分數：${srcId} → ${tgtId}（${score} 分）。`, true);
 }
@@ -503,8 +572,436 @@ function deleteRelation(srcId, tgtId) {
     delete state.relations[srcId][tgtId];
     saveState();
     renderRelationsList();
+    renderRelationGraph();
     renderRecommendations();
   }
+}
+
+/**
+ * 關聯圖視覺化節點連線（SVG 有向加權圖）
+ */
+function renderRelationGraph() {
+  const svg = document.getElementById("relationGraphSvg");
+  const focusText = document.getElementById("graphFocusText");
+  const detailsEl = document.getElementById("graphEdgeDetails");
+  if (!svg) return;
+
+  const visibleProducts = state.products.filter(
+    p => state.graphCategory === "全部" || p.category === state.graphCategory
+  );
+  const visibleIds = new Set(visibleProducts.map(p => p.id));
+
+  const edges = [];
+  for (const [srcId, targets] of Object.entries(state.relations)) {
+    if (!visibleIds.has(srcId)) continue;
+    for (const [tgtId, score] of Object.entries(targets)) {
+      if (!visibleIds.has(tgtId) || Number(score) <= 0) continue;
+      edges.push({ srcId, tgtId, score: Number(score) });
+    }
+  }
+
+  const width = 960;
+  const height = 440;
+  const cx = width / 2;
+  const cy = height / 2;
+  const rx = Math.min(390, Math.max(150, width * 0.39));
+  const ry = Math.min(165, Math.max(95, height * 0.36));
+
+  const positions = new Map();
+  visibleProducts.forEach((p, idx) => {
+    const angle = (2 * Math.PI * idx) / Math.max(1, visibleProducts.length) - Math.PI / 2;
+    positions.set(p.id, {
+      x: cx + rx * Math.cos(angle),
+      y: cy + ry * Math.sin(angle),
+      prod: p
+    });
+  });
+
+  const defsHtml = `
+    <defs>
+      <marker id="arrowNormal" viewBox="0 0 10 10" refX="22" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#94a3b8" />
+      </marker>
+      <marker id="arrowActive" viewBox="0 0 10 10" refX="22" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563eb" />
+      </marker>
+    </defs>
+  `;
+
+  const edgesSvg = edges
+    .map(e => {
+      const a = positions.get(e.srcId);
+      const b = positions.get(e.tgtId);
+      if (!a || !b) return "";
+      const isHighlighted =
+        !state.graphFocusId || e.srcId === state.graphFocusId || e.tgtId === state.graphFocusId;
+      const stroke = state.graphFocusId && isHighlighted ? "#2563eb" : "#cbd5e1";
+      const opacity = isHighlighted ? 0.95 : 0.16;
+      const strokeWidth = state.graphFocusId && isHighlighted ? 2.4 : 1.5;
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+
+      return `
+        <g opacity="${opacity}">
+          <line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"
+            stroke="${stroke}" stroke-width="${strokeWidth}"
+            marker-end="${state.graphFocusId && isHighlighted ? "url(#arrowActive)" : "url(#arrowNormal)"}" />
+          <text x="${mx.toFixed(1)}" y="${(my - 4).toFixed(1)}" text-anchor="middle"
+            font-size="11" font-weight="700" fill="${state.graphFocusId && isHighlighted ? "#1d4ed8" : "#475569"}">
+            ${e.score}
+          </text>
+        </g>
+      `;
+    })
+    .join("");
+
+  const nodesSvg = visibleProducts
+    .map(p => {
+      const pos = positions.get(p.id);
+      const isFocus = state.graphFocusId === p.id;
+      const shortName = p.name.length > 7 ? `${p.name.slice(0, 7)}…` : p.name;
+      return `
+        <g class="graph-node" data-id="${escapeHtml(p.id)}" style="cursor:pointer;"
+           transform="translate(${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})">
+          <circle r="${isFocus ? 22 : 18}" fill="${isFocus ? "#2563eb" : "#0f766e"}"
+            stroke="#ffffff" stroke-width="2.5" />
+          <text y="32" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e293b">
+            ${escapeHtml(shortName)}
+          </text>
+        </g>
+      `;
+    })
+    .join("");
+
+  svg.innerHTML = defsHtml + edgesSvg + nodesSvg;
+
+  svg.querySelectorAll(".graph-node").forEach(nodeEl => {
+    nodeEl.addEventListener("click", () => {
+      const id = nodeEl.dataset.id;
+      state.graphFocusId = state.graphFocusId === id ? null : id;
+      renderRelationGraph();
+    });
+  });
+
+  if (state.graphFocusId) {
+    const focusProd = getProductById(state.graphFocusId);
+    const outgoing = edges.filter(e => e.srcId === state.graphFocusId);
+    const incoming = edges.filter(e => e.tgtId === state.graphFocusId);
+    focusText.textContent = `目前聚焦節點：「${focusProd ? focusProd.name : state.graphFocusId}」（再點一次可取消聚焦）`;
+    detailsEl.textContent =
+      `出發連線（${outgoing.length}）：${outgoing.map(o => `→ ${getProductById(o.tgtId)?.name} (${o.score}分)`).join("、") || "無"}` +
+      ` ｜ 連入連線（${incoming.length}）：${incoming.map(i => `← ${getProductById(i.srcId)?.name} (${i.score}分)`).join("、") || "無"}`;
+  } else {
+    focusText.textContent = "點擊任一節點可凸顯其出發／連入關聯邊，亦可篩選特定類別節點。";
+    detailsEl.textContent = `目前顯示 ${visibleProducts.length} 個商品節點、${edges.length} 條有向關聯邊。`;
+  }
+}
+
+/* ==================== 匯出 / 匯入 JSON & CSV ==================== */
+
+function triggerDownload(content, filename, mimeType) {
+  const blob = new Blob(["\ufeff" + content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function csvEscape(val) {
+  const s = String(val ?? "");
+  return `"${s.replaceAll('"', '""')}"`;
+}
+
+function parseCsvLine(line) {
+  const result = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      result.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current);
+  return result;
+}
+
+function exportProductsJson() {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    products: state.products,
+    relations: state.relations
+  };
+  triggerDownload(JSON.stringify(payload, null, 2), "smartpick-products.json", "application/json;charset=utf-8");
+  showFeedback("ioFeedback", "✅ 已匯出商品與關聯分數 JSON 檔。", true);
+}
+
+function exportProductsCsv() {
+  const headers = ["id", "name", "category", "price", "stock", "tags", "relations_json"];
+  const lines = [headers.map(csvEscape).join(",")];
+  for (const p of state.products) {
+    lines.push(
+      [
+        p.id,
+        p.name,
+        p.category,
+        p.price,
+        p.stock,
+        (p.tags || []).join("|"),
+        JSON.stringify(state.relations[p.id] || {})
+      ]
+        .map(csvEscape)
+        .join(",")
+    );
+  }
+  triggerDownload(lines.join("\n"), "smartpick-products.csv", "text/csv;charset=utf-8");
+  showFeedback("ioFeedback", "✅ 已匯出商品 CSV 檔。", true);
+}
+
+function importProductsJsonFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(String(reader.result));
+      const incomingProducts = Array.isArray(data) ? data : data.products;
+      if (!Array.isArray(incomingProducts)) throw new Error("格式不符");
+
+      let added = 0;
+      let skipped = 0;
+
+      for (const item of incomingProducts) {
+        if (!item || !item.id || !item.name) {
+          skipped++;
+          continue;
+        }
+        const dup = state.products.some(
+          p => p.id.toLowerCase() === String(item.id).trim().toLowerCase() ||
+               p.name.trim().toLowerCase() === String(item.name).trim().toLowerCase()
+        );
+        if (dup) {
+          skipped++;
+          continue;
+        }
+        state.products.push({
+          id: String(item.id).trim().toUpperCase(),
+          name: String(item.name).trim(),
+          category: String(item.category || "居家生活").trim(),
+          price: Math.max(1, Number(item.price) || 100),
+          stock: Math.max(0, Number(item.stock) || 0),
+          tags: Array.isArray(item.tags) ? item.tags.map(String) : []
+        });
+        added++;
+      }
+
+      if (data.relations && typeof data.relations === "object") {
+        for (const [src, targets] of Object.entries(data.relations)) {
+          if (!state.relations[src]) state.relations[src] = {};
+          Object.assign(state.relations[src], targets);
+        }
+      }
+
+      saveState();
+      renderAll();
+      showFeedback("ioFeedback", `✅ 商品 JSON 匯入完成：新增 ${added} 筆，略過重複或無效 ${skipped} 筆。`, true);
+    } catch {
+      showFeedback("ioFeedback", "❌ 商品 JSON 檔案格式錯誤，無法匯入。", false);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function importProductsCsvFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const text = String(reader.result).replace(/^\uFEFF/, "").trim();
+      const lines = text.split(/\r?\n/).filter(Boolean);
+      if (lines.length < 2) throw new Error("無資料列");
+
+      let added = 0;
+      let skipped = 0;
+
+      for (let i = 1; i < lines.length; i++) {
+        const cols = parseCsvLine(lines[i]);
+        const [id, name, category, price, stock, tagsStr, relStr] = cols;
+        if (!id || !name) {
+          skipped++;
+          continue;
+        }
+        const dup = state.products.some(
+          p => p.id.toLowerCase() === id.trim().toLowerCase() ||
+               p.name.trim().toLowerCase() === name.trim().toLowerCase()
+        );
+        if (dup) {
+          skipped++;
+          continue;
+        }
+        const normId = id.trim().toUpperCase();
+        state.products.push({
+          id: normId,
+          name: name.trim(),
+          category: (category || "居家生活").trim(),
+          price: Math.max(1, Number(price) || 100),
+          stock: Math.max(0, Number(stock) || 0),
+          tags: (tagsStr || "").split("|").map(t => t.trim()).filter(Boolean)
+        });
+        if (relStr) {
+          try {
+            const parsedRel = JSON.parse(relStr);
+            if (parsedRel && typeof parsedRel === "object") {
+              state.relations[normId] = parsedRel;
+            }
+          } catch {
+            // 忽略無效關聯字串
+          }
+        }
+        added++;
+      }
+
+      saveState();
+      renderAll();
+      showFeedback("ioFeedback", `✅ 商品 CSV 匯入完成：新增 ${added} 筆，略過重複或無效 ${skipped} 筆。`, true);
+    } catch {
+      showFeedback("ioFeedback", "❌ 商品 CSV 檔案格式錯誤，無法匯入。", false);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function exportOrdersJson() {
+  triggerDownload(JSON.stringify(state.orders, null, 2), "smartpick-orders.json", "application/json;charset=utf-8");
+  showFeedback("ioFeedback", "✅ 已匯出訂單 JSON 檔。", true);
+}
+
+function exportOrdersCsv() {
+  const headers = ["orderId", "createdAt", "buyerName", "buyerEmail", "buyerAddress", "total", "status", "itemsSummary"];
+  const lines = [headers.map(csvEscape).join(",")];
+  for (const ord of state.orders) {
+    const summary = (ord.items || []).map(i => `${i.name}x${i.qty}`).join("; ");
+    lines.push(
+      [
+        ord.orderId,
+        ord.createdAt,
+        ord.buyerName,
+        ord.buyerEmail,
+        ord.buyerAddress,
+        ord.total,
+        ord.status,
+        summary
+      ]
+        .map(csvEscape)
+        .join(",")
+    );
+  }
+  triggerDownload(lines.join("\n"), "smartpick-orders.csv", "text/csv;charset=utf-8");
+  showFeedback("ioFeedback", "✅ 已匯出訂單 CSV 檔。", true);
+}
+
+function importOrdersJsonFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result));
+      const incoming = Array.isArray(parsed) ? parsed : parsed.orders;
+      if (!Array.isArray(incoming)) throw new Error("格式不符");
+
+      let added = 0;
+      for (const ord of incoming) {
+        if (!ord || !ord.orderId) continue;
+        if (!state.orders.some(existing => existing.orderId === ord.orderId)) {
+          state.orders.unshift({
+            orderId: String(ord.orderId),
+            createdAt: String(ord.createdAt || new Date().toLocaleString("zh-TW")),
+            buyerName: String(ord.buyerName || "匯入客戶"),
+            buyerEmail: String(ord.buyerEmail || ""),
+            buyerAddress: String(ord.buyerAddress || ""),
+            budget: Number(ord.budget) || 8000,
+            overBudget: Boolean(ord.overBudget),
+            total: Number(ord.total) || 0,
+            status: String(ord.status || "待處理"),
+            items: Array.isArray(ord.items) ? ord.items : []
+          });
+          added++;
+        }
+      }
+
+      saveState();
+      renderOrders();
+      showFeedback("ioFeedback", `✅ 訂單 JSON 匯入完成：新增 ${added} 筆訂單。`, true);
+    } catch {
+      showFeedback("ioFeedback", "❌ 訂單 JSON 檔案格式錯誤，無法匯入。", false);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function importOrdersCsvFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const text = String(reader.result).replace(/^\uFEFF/, "").trim();
+      const lines = text.split(/\r?\n/).filter(Boolean);
+      if (lines.length < 2) throw new Error("無資料列");
+
+      let added = 0;
+      for (let i = 1; i < lines.length; i++) {
+        const cols = parseCsvLine(lines[i]);
+        const [orderId, createdAt, buyerName, buyerEmail, buyerAddress, total, status, itemsSummary] = cols;
+        if (!orderId) continue;
+        if (!state.orders.some(o => o.orderId === orderId.trim())) {
+          const parsedItems = (itemsSummary || "")
+            .split(";")
+            .map(s => s.trim())
+            .filter(Boolean)
+            .map(chunk => {
+              const idx = chunk.lastIndexOf("x");
+              const name = idx > 0 ? chunk.slice(0, idx) : chunk;
+              const qty = idx > 0 ? Number(chunk.slice(idx + 1)) || 1 : 1;
+              return { productId: "CSV", name, price: 0, qty, subtotal: 0 };
+            });
+
+          state.orders.unshift({
+            orderId: orderId.trim(),
+            createdAt: (createdAt || new Date().toLocaleString("zh-TW")).trim(),
+            buyerName: (buyerName || "匯入客戶").trim(),
+            buyerEmail: (buyerEmail || "").trim(),
+            buyerAddress: (buyerAddress || "").trim(),
+            budget: 8000,
+            overBudget: false,
+            total: Number(total) || 0,
+            status: (status || "待處理").trim(),
+            items: parsedItems
+          });
+          added++;
+        }
+      }
+
+      saveState();
+      renderOrders();
+      showFeedback("ioFeedback", `✅ 訂單 CSV 匯入完成：新增 ${added} 筆訂單。`, true);
+    } catch {
+      showFeedback("ioFeedback", "❌ 訂單 CSV 檔案格式錯誤，無法匯入。", false);
+    }
+  };
+  reader.readAsText(file);
 }
 
 function renderOrders() {
@@ -559,6 +1056,7 @@ function updateOrderStatus(orderId, newStatus) {
 
 function showFeedback(elId, message, isOk) {
   const el = document.getElementById(elId);
+  if (!el) return;
   el.textContent = message;
   el.className = `feedback ${isOk ? "ok" : "err"}`;
 }
@@ -584,6 +1082,7 @@ function switchView(viewName) {
     btnMerchant.classList.add("active");
     btnClient.classList.remove("active");
     renderRelationsList();
+    renderRelationGraph();
     renderOrders();
   } else {
     merchantView.classList.remove("active");
@@ -600,6 +1099,7 @@ function renderAll() {
   renderCart();
   populateRelationSelects();
   renderRelationsList();
+  renderRelationGraph();
   renderOrders();
 }
 
@@ -612,6 +1112,7 @@ function bindEvents() {
     localStorage.removeItem(STORAGE_KEYS.RELATIONS);
     localStorage.removeItem(STORAGE_KEYS.ORDERS);
     state.cart = [];
+    state.graphFocusId = null;
     loadState();
     renderAll();
     showFeedback("checkoutFeedback", "已還原為預設多品類商品與關聯分數。", true);
@@ -627,6 +1128,11 @@ function bindEvents() {
     renderProducts();
   });
 
+  document.getElementById("recModeSelect").addEventListener("change", e => {
+    state.recMode = e.target.value;
+    renderRecommendations();
+  });
+
   document.getElementById("productGrid").addEventListener("click", e => {
     const addBtn = e.target.closest(".add-cart-btn");
     if (addBtn) {
@@ -639,6 +1145,7 @@ function bindEvents() {
     if (selectBtn) {
       e.stopPropagation();
       state.selectedProductId = selectBtn.dataset.id;
+      state.recMode = "single";
       renderProducts();
       renderRecommendations();
       return;
@@ -647,6 +1154,7 @@ function bindEvents() {
     const card = e.target.closest(".product-card");
     if (card) {
       state.selectedProductId = card.dataset.id;
+      state.recMode = "single";
       renderProducts();
       renderRecommendations();
     }
@@ -667,6 +1175,43 @@ function bindEvents() {
   document.getElementById("checkoutForm").addEventListener("submit", handleCheckout);
   document.getElementById("addProductForm").addEventListener("submit", handleAddProduct);
   document.getElementById("relationForm").addEventListener("submit", handleSaveRelation);
+
+  document.getElementById("graphCategoryFilter").addEventListener("change", e => {
+    state.graphCategory = e.target.value;
+    state.graphFocusId = null;
+    renderRelationGraph();
+  });
+
+  document.getElementById("btnClearGraphFocus").addEventListener("click", () => {
+    state.graphFocusId = null;
+    renderRelationGraph();
+  });
+
+  // 匯出 / 匯入按鈕
+  document.getElementById("btnExportProductsJson").addEventListener("click", exportProductsJson);
+  document.getElementById("btnExportProductsCsv").addEventListener("click", exportProductsCsv);
+  document.getElementById("btnExportOrdersJson").addEventListener("click", exportOrdersJson);
+  document.getElementById("btnExportOrdersCsv").addEventListener("click", exportOrdersCsv);
+
+  document.getElementById("importProductsJsonInput").addEventListener("change", e => {
+    if (e.target.files[0]) importProductsJsonFile(e.target.files[0]);
+    e.target.value = "";
+  });
+
+  document.getElementById("importProductsCsvInput").addEventListener("change", e => {
+    if (e.target.files[0]) importProductsCsvFile(e.target.files[0]);
+    e.target.value = "";
+  });
+
+  document.getElementById("importOrdersJsonInput").addEventListener("change", e => {
+    if (e.target.files[0]) importOrdersJsonFile(e.target.files[0]);
+    e.target.value = "";
+  });
+
+  document.getElementById("importOrdersCsvInput").addEventListener("change", e => {
+    if (e.target.files[0]) importOrdersCsvFile(e.target.files[0]);
+    e.target.value = "";
+  });
 }
 
 // 初始化執行
