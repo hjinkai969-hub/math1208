@@ -6,7 +6,18 @@
   <title>智慧商品關聯推薦系統 SmartPick</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<!-- 預算超額通知 Modal -->
+  <div id="overBudgetModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="overBudgetTitle">
+    <div class="modal-card">
+      <h3 id="overBudgetTitle" class="modal-danger-title">⚠️ 購買金額超過預算！</h3>
+      <p id="overBudgetDetail" class="modal-desc"></p>
+      <div class="modal-actions">
+        <button id="btnModalClose" class="btn-secondary" type="button">返回調整購物車</button>
+        <button id="btnModalConfirmOrder" class="btn-primary modal-danger-btn" type="button" style="display:none;">仍要送出訂單</button>
+      </div>
+    </div>
+  </div>
+  <body>
   <header class="topbar">
     <div class="container topbar-inner">
       <div>
