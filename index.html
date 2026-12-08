@@ -45,7 +45,13 @@
                 <h2>2. 智慧關聯推薦（依關聯分數排序）</h2>
                 <p id="recContextText" class="muted">點擊上方任一商品，系統將依加權關聯圖與集合交集計算推薦分數。</p>
               </div>
-              <span id="activeBaseBadge" class="pill">尚未選定基準商品</span>
+              <div class="rec-mode-group">
+                <select id="recModeSelect" aria-label="推薦計算模式">
+                  <option value="single">單一基準商品推薦</option>
+                  <option value="cart">購物車多商品合併推薦</option>
+                </select>
+                <span id="activeBaseBadge" class="pill">尚未選定基準商品</span>
+              </div>
             </div>
             <div id="recommendationList" class="rec-list"></div>
           </div>
@@ -162,6 +168,71 @@
           <h3 class="sub-heading">目前關聯邊清單</h3>
           <div id="relationList" class="relation-list"></div>
         </div>
+      </div>
+
+      <!-- 關聯圖視覺化節點連線 -->
+      <div class="card full-width-card">
+        <div class="card-header-row">
+          <div>
+            <h2>店端：關聯圖視覺化節點連線（有向加權圖 $G=(V, E, w)$）</h2>
+            <p id="graphFocusText" class="muted">點擊任一節點可凸顯其出發／連入關聯邊，亦可篩選特定類別節點。</p>
+          </div>
+          <div class="filter-group">
+            <label for="graphCategoryFilter">圖譜類別：</label>
+            <select id="graphCategoryFilter"></select>
+            <button id="btnClearGraphFocus" class="btn-sm" type="button">顯示全部連線</button>
+          </div>
+        </div>
+        <div class="graph-wrapper">
+          <svg id="relationGraphSvg" viewBox="0 0 960 440" role="img" aria-label="商品關聯有向圖"></svg>
+        </div>
+        <div id="graphEdgeDetails" class="muted" style="margin-top:10px;"></div>
+      </div>
+
+      <!-- 資料匯出與匯入（JSON / CSV） -->
+      <div class="card full-width-card">
+        <div class="card-header-row">
+          <div>
+            <h2>店端：商品與訂單資料匯出／匯入（JSON / CSV）</h2>
+            <p class="muted">可將商品庫、關聯分數與訂單紀錄匯出備份，或從 JSON / CSV 檔匯入還原／擴充資料。</p>
+          </div>
+          <span class="pill">支援 .json 與 .csv</span>
+        </div>
+
+        <div class="io-grid">
+          <div class="io-box">
+            <h3>商品庫與關聯分數</h3>
+            <div class="io-btn-row">
+              <button id="btnExportProductsJson" class="btn-secondary" type="button">匯出商品 JSON</button>
+              <button id="btnExportProductsCsv" class="btn-secondary" type="button">匯出商品 CSV</button>
+              <label class="btn-sm file-upload-btn">
+                匯入商品 JSON
+                <input id="importProductsJsonInput" type="file" accept=".json,application/json" hidden />
+              </label>
+              <label class="btn-sm file-upload-btn">
+                匯入商品 CSV
+                <input id="importProductsCsvInput" type="file" accept=".csv,text/csv" hidden />
+              </label>
+            </div>
+          </div>
+
+          <div class="io-box">
+            <h3>訂單紀錄</h3>
+            <div class="io-btn-row">
+              <button id="btnExportOrdersJson" class="btn-primary" type="button">匯出訂單 JSON</button>
+              <button id="btnExportOrdersCsv" class="btn-primary" type="button">匯出訂單 CSV</button>
+              <label class="btn-sm file-upload-btn">
+                匯入訂單 JSON
+                <input id="importOrdersJsonInput" type="file" accept=".json,application/json" hidden />
+              </label>
+              <label class="btn-sm file-upload-btn">
+                匯入訂單 CSV
+                <input id="importOrdersCsvInput" type="file" accept=".csv,text/csv" hidden />
+              </label>
+            </div>
+          </div>
+        </div>
+        <div id="ioFeedback" class="feedback" aria-live="polite" style="margin-top:10px;"></div>
       </div>
 
       <!-- 店端訂單管理 -->
