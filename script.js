@@ -5,42 +5,7 @@
  * 2. 有向關聯關係（Directed Relation R ⊆ P × P）：店端可設定「來源商品 -> 目標商品」的關聯分數 w(u, v) ∈ [0, 100]。
  * 3. 單品與多商品合併推薦：支援單一基準商品排序，以及購物車內多件商品累加計算。
  */
-let pendingOverBudgetCheckout = false;
-let lastNotifiedOverAmount = 0;
 
-function openOverBudgetModal(totalAmount, budget, allowConfirmOrder = false) {
-  const modal = document.getElementById("overBudgetModal");
-  const detail = document.getElementById("overBudgetDetail");
-  const btnConfirm = document.getElementById("btnModalConfirmOrder");
-  if (!modal || !detail || !btnConfirm) return;
-
-  const overBy = totalAmount - budget;
-  detail.textContent =
-    `目前購物車金額為 ${formatPrice(totalAmount)}，已超過設定預算 ${formatPrice(budget)} 共 ${formatPrice(overBy)}。` +
-    (allowConfirmOrder ? " 請確認是否仍要送出此筆訂單？" : " 請留意預算上限或調整商品數量。");
-
-  pendingOverBudgetCheckout = allowConfirmOrder;
-  btnConfirm.style.display = allowConfirmOrder ? "inline-block" : "none";
-  modal.classList.add("open");
-}
-
-function closeOverBudgetModal() {
-  const modal = document.getElementById("overBudgetModal");
-  if (modal) modal.classList.remove("open");
-  pendingOverBudgetCheckout = false;
-}
-
-function checkOverBudgetNotice(totalAmount) {
-  const budget = Math.max(0, Number(state.budget) || 0);
-  if (totalAmount > budget) {
-    if (totalAmount !== lastNotifiedOverAmount) {
-      lastNotifiedOverAmount = totalAmount;
-      openOverBudgetModal(totalAmount, budget, false);
-    }
-  } else {
-    lastNotifiedOverAmount = 0;
-  }
-}
 const STORAGE_KEYS = {
   PRODUCTS: "smartpick_products_v1",
   RELATIONS: "smartpick_relations_v1",
@@ -114,6 +79,10 @@ let state = {
   cart: [] // { productId, qty }
 };
 
+// 預算超額通知狀態
+let pendingOverBudgetCheckout = false;
+let lastNotifiedOverAmount = 0;
+
 function loadState() {
   const savedProducts = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
   const savedRelations = localStorage.getItem(STORAGE_KEYS.RELATIONS);
@@ -140,6 +109,47 @@ function formatPrice(num) {
 
 function getProductById(id) {
   return state.products.find(p => p.id === id) || null;
+}
+
+function getCartTotalAmount() {
+  return state.cart.reduce((sum, entry) => {
+    const prod = getProductById(entry.productId);
+    return sum + (prod ? prod.price * entry.qty : 0);
+  }, 0);
+}
+
+function openOverBudgetModal(totalAmount, budget, allowConfirmOrder = false) {
+  const modal = document.getElementById("overBudgetModal");
+  const detail = document.getElementById("overBudgetDetail");
+  const btnConfirm = document.getElementById("btnModalConfirmOrder");
+  if (!modal || !detail || !btnConfirm) return;
+
+  const overBy = totalAmount - budget;
+  detail.textContent =
+    `目前購物車金額為 ${formatPrice(totalAmount)}，已超過設定預算 ${formatPrice(budget)} 共 ${formatPrice(overBy)}。` +
+    (allowConfirmOrder ? " 請確認是否仍要送出此筆訂單？" : " 請留意預算上限或調整商品數量。");
+
+  pendingOverBudgetCheckout = allowConfirmOrder;
+  btnConfirm.style.display = allowConfirmOrder ? "inline-block" : "none";
+  modal.classList.add("open");
+}
+
+function closeOverBudgetModal() {
+  const modal = document.getElementById("overBudgetModal");
+  if (modal) modal.classList.remove("open");
+  pendingOverBudgetCheckout = false;
+}
+
+function checkOverBudgetNotice(totalAmount) {
+  const budget = Math.max(0, Number(state.budget) || 0);
+  if (totalAmount > budget) {
+    if (totalAmount !== lastNotifiedOverAmount) {
+      lastNotifiedOverAmount = totalAmount;
+      openOverBudgetModal(totalAmount, budget, false);
+    }
+  } else {
+    lastNotifiedOverAmount = 0;
+  }
 }
 
 /**
@@ -351,7 +361,9 @@ function addToCart(productId) {
   } else {
     state.cart.push({ productId, qty: 1 });
   }
+
   renderCart();
+  checkOverBudgetNotice(getCartTotalAmount());
   if (state.recMode === "cart") {
     renderRecommendations();
   }
@@ -372,7 +384,9 @@ function changeCartQty(productId, delta) {
   } else {
     state.cart[idx].qty = nextQty;
   }
+
   renderCart();
+  checkOverBudgetNotice(getCartTotalAmount());
   if (state.recMode === "cart") {
     renderRecommendations();
   }
@@ -434,6 +448,16 @@ function renderCart() {
 
 function handleCheckout(e) {
   e.preventDefault();
+
+  const budget = Math.max(0, Number(state.budget) || 0);
+  const currentTotal = getCartTotalAmount();
+
+  if (currentTotal > budget && !pendingOverBudgetCheckout) {
+    openOverBudgetModal(currentTotal, budget, true);
+    return;
+  }
+  pendingOverBudgetCheckout = false;
+
   if (state.cart.length === 0) {
     showFeedback("checkoutFeedback", "購物車內沒有商品，請先加入商品再結帳。", false);
     return;
@@ -480,6 +504,7 @@ function handleCheckout(e) {
     items
   };
 
+  lastNotifiedOverAmount = 0;
   state.orders.unshift(order);
   state.cart = [];
   saveState();
@@ -1148,6 +1173,8 @@ function bindEvents() {
     localStorage.removeItem(STORAGE_KEYS.ORDERS);
     state.cart = [];
     state.graphFocusId = null;
+    lastNotifiedOverAmount = 0;
+    pendingOverBudgetCheckout = false;
     loadState();
     renderAll();
     showFeedback("checkoutFeedback", "已還原為預設多品類商品與關聯分數。", true);
@@ -1205,6 +1232,7 @@ function bindEvents() {
   document.getElementById("budgetInput").addEventListener("input", e => {
     state.budget = Math.max(0, Number(e.target.value) || 0);
     renderCart();
+    checkOverBudgetNotice(getCartTotalAmount());
   });
 
   document.getElementById("checkoutForm").addEventListener("submit", handleCheckout);
@@ -1246,6 +1274,14 @@ function bindEvents() {
   document.getElementById("importOrdersCsvInput").addEventListener("change", e => {
     if (e.target.files[0]) importOrdersCsvFile(e.target.files[0]);
     e.target.value = "";
+  });
+
+  // 預算超額通知彈窗按鈕
+  document.getElementById("btnModalClose")?.addEventListener("click", closeOverBudgetModal);
+  document.getElementById("btnModalConfirmOrder")?.addEventListener("click", () => {
+    pendingOverBudgetCheckout = true;
+    closeOverBudgetModal();
+    document.getElementById("checkoutForm")?.requestSubmit();
   });
 }
 
