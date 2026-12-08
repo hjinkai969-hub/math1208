@@ -12,6 +12,8 @@ const STORAGE_KEYS = {
   ORDERS: "smartpick_orders_v1"
 };
 
+const ORDER_STEPS = ["待處理", "備貨中", "已出貨", "已完成"];
+
 const DEFAULT_PRODUCTS = [
   // 3C 電腦
   { id: "PC-001", name: "高效能桌上型電腦主機", category: "3C 電腦", price: 24900, stock: 12, tags: ["電腦", "主機", "電競", "文書"] },
@@ -75,11 +77,11 @@ let state = {
   recMode: "single", // "single" | "cart"
   graphCategory: "全部",
   graphFocusId: null,
+  clientOrderQuery: "",
   budget: 8000,
   cart: [] // { productId, qty }
 };
 
-// 預算超額通知狀態
 let pendingOverBudgetCheckout = false;
 let lastNotifiedOverAmount = 0;
 
@@ -507,11 +509,88 @@ function handleCheckout(e) {
   lastNotifiedOverAmount = 0;
   state.orders.unshift(order);
   state.cart = [];
-  saveState();
+  state.clientOrderQuery = order.orderId;
+  const lookupInput = document.getElementById("orderLookupInput");
+  if (lookupInput) lookupInput.value = order.orderId;
 
+  saveState();
   document.getElementById("checkoutForm").reset();
   renderAll();
-  showFeedback("checkoutFeedback", `🎉 訂單 ${order.orderId} 已送出！可在「店端管理後台」查看與處理。`, true);
+  showFeedback("checkoutFeedback", `🎉 訂單 ${order.orderId} 已送出！可在下方「4. 客人訂單狀態查詢」追蹤進度。`, true);
+}
+
+/* ==================== 客人訂單狀態查詢 ==================== */
+
+function getStatusBadgeClass(status) {
+  switch (status) {
+    case "備貨中":
+      return "status-preparing";
+    case "已出貨":
+      return "status-shipped";
+    case "已完成":
+      return "status-done";
+    default:
+      return "status-pending";
+  }
+}
+
+function renderClientOrderResults() {
+  const container = document.getElementById("clientOrderResults");
+  if (!container) return;
+
+  const q = state.clientOrderQuery.trim().toLowerCase();
+
+  if (state.orders.length === 0) {
+    container.innerHTML = `<p class="muted">目前尚無任何訂單紀錄，結帳送出訂單後即可在此查詢狀態。</p>`;
+    return;
+  }
+
+  const matched = q
+    ? state.orders.filter(
+        ord =>
+          ord.orderId.toLowerCase().includes(q) ||
+          ord.buyerName.toLowerCase().includes(q) ||
+          ord.buyerEmail.toLowerCase().includes(q)
+      )
+    : state.orders;
+
+  if (matched.length === 0) {
+    container.innerHTML = `<p class="muted">找不到符合「${escapeHtml(state.clientOrderQuery)}」的訂單，請確認訂單編號或收件人資訊。</p>`;
+    return;
+  }
+
+  container.innerHTML = matched
+    .map(ord => {
+      const currentIdx = Math.max(0, ORDER_STEPS.indexOf(ord.status));
+      const stepsHtml = ORDER_STEPS.map((step, idx) => {
+        let cls = "step-chip";
+        if (idx < currentIdx) cls += " done";
+        else if (idx === currentIdx) cls += " current";
+        return `<div class="${cls}">${idx + 1}. ${escapeHtml(step)}</div>`;
+      }).join("");
+
+      return `
+        <div class="order-card" style="flex-direction:column;align-items:stretch;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div>
+                <strong>訂單編號：${escapeHtml(ord.orderId)}</strong>
+                <span class="status-pill ${getStatusBadgeClass(ord.status)}">${escapeHtml(ord.status)}</span>
+                ${ord.overBudget ? `<span class="score-pill">超預算訂單</span>` : ""}
+              </div>
+              <div class="muted">下單時間：${escapeHtml(ord.createdAt)}｜收件人：${escapeHtml(ord.buyerName)}（${escapeHtml(ord.buyerEmail)}）</div>
+              <div class="muted">配送地址：${escapeHtml(ord.buyerAddress)}</div>
+            </div>
+            <div class="prod-price">${formatPrice(ord.total)}</div>
+          </div>
+          <div style="font-size:0.88rem;">
+            購買明細：${ord.items.map(i => `${escapeHtml(i.name)} × ${i.qty}（${formatPrice(i.subtotal)}）`).join("、")}
+          </div>
+          <div class="progress-steps" aria-label="訂單配送進度">${stepsHtml}</div>
+        </div>
+      `;
+    })
+    .join("");
 }
 
 /* ==================== 店端管理後台功能 ==================== */
@@ -1005,6 +1084,7 @@ function importOrdersJsonFile(file) {
 
       saveState();
       renderOrders();
+      renderClientOrderResults();
       showFeedback("ioFeedback", `✅ 訂單 JSON 匯入完成：新增 ${added} 筆訂單。`, true);
     } catch {
       showFeedback("ioFeedback", "❌ 訂單 JSON 檔案格式錯誤，無法匯入。", false);
@@ -1056,6 +1136,7 @@ function importOrdersCsvFile(file) {
 
       saveState();
       renderOrders();
+      renderClientOrderResults();
       showFeedback("ioFeedback", `✅ 訂單 CSV 匯入完成：新增 ${added} 筆訂單。`, true);
     } catch {
       showFeedback("ioFeedback", "❌ 訂單 CSV 檔案格式錯誤，無法匯入。", false);
@@ -1081,7 +1162,7 @@ function renderOrders() {
         <div>
           <div>
             <strong>訂單編號：${escapeHtml(ord.orderId)}</strong>
-            <span class="pill">${escapeHtml(ord.status)}</span>
+            <span class="status-pill ${getStatusBadgeClass(ord.status)}">${escapeHtml(ord.status)}</span>
             ${ord.overBudget ? `<span class="score-pill">超預算結帳</span>` : ""}
           </div>
           <div class="muted">時間：${escapeHtml(ord.createdAt)}｜收件人：${escapeHtml(ord.buyerName)}（${escapeHtml(ord.buyerEmail)}）</div>
@@ -1111,6 +1192,7 @@ function updateOrderStatus(orderId, newStatus) {
     ord.status = newStatus;
     saveState();
     renderOrders();
+    renderClientOrderResults();
   }
 }
 
@@ -1149,6 +1231,7 @@ function switchView(viewName) {
     clientView.classList.add("active");
     btnClient.classList.add("active");
     btnMerchant.classList.remove("active");
+    renderClientOrderResults();
   }
 }
 
@@ -1157,6 +1240,7 @@ function renderAll() {
   renderProducts();
   renderRecommendations();
   renderCart();
+  renderClientOrderResults();
   populateRelationSelects();
   renderRelationsList();
   renderRelationGraph();
@@ -1173,8 +1257,11 @@ function bindEvents() {
     localStorage.removeItem(STORAGE_KEYS.ORDERS);
     state.cart = [];
     state.graphFocusId = null;
+    state.clientOrderQuery = "";
     lastNotifiedOverAmount = 0;
     pendingOverBudgetCheckout = false;
+    const lookupInput = document.getElementById("orderLookupInput");
+    if (lookupInput) lookupInput.value = "";
     loadState();
     renderAll();
     showFeedback("checkoutFeedback", "已還原為預設多品類商品與關聯分數。", true);
@@ -1210,6 +1297,7 @@ function bindEvents() {
       state.recMode = "single";
       renderProducts();
       renderRecommendations();
+      document.querySelector(".rec-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
 
@@ -1236,6 +1324,21 @@ function bindEvents() {
   });
 
   document.getElementById("checkoutForm").addEventListener("submit", handleCheckout);
+
+  // 客人訂單查詢事件
+  document.getElementById("orderLookupForm")?.addEventListener("submit", e => {
+    e.preventDefault();
+    state.clientOrderQuery = document.getElementById("orderLookupInput")?.value || "";
+    renderClientOrderResults();
+  });
+
+  document.getElementById("btnShowAllClientOrders")?.addEventListener("click", () => {
+    state.clientOrderQuery = "";
+    const lookupInput = document.getElementById("orderLookupInput");
+    if (lookupInput) lookupInput.value = "";
+    renderClientOrderResults();
+  });
+
   document.getElementById("addProductForm").addEventListener("submit", handleAddProduct);
   document.getElementById("relationForm").addEventListener("submit", handleSaveRelation);
 
