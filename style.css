@@ -679,3 +679,19 @@ input[type="number"] {
 .modal-danger-btn:hover {
   background: #991b1b;
 }
+.btn-cancel-order {
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  border-radius: 7px;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  cursor: pointer;
+  transition: 0.15s ease;
+}
+
+.btn-cancel-order:hover {
+  background: #fee2e2;
+  border-color: #f87171;
+}
