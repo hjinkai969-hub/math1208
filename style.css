@@ -328,6 +328,77 @@ input[type="number"] {
   border-radius: 999px;
 }
 
+.status-pill {
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.status-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.status-preparing {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.status-shipped {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.status-done {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.lookup-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.lookup-bar input[type="text"] {
+  flex: 1;
+  min-width: 220px;
+}
+
+.lookup-bar .btn-sm {
+  flex: 0 0 auto;
+  padding: 9px 12px;
+}
+
+.progress-steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.step-chip {
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 5px 6px;
+  border-radius: 6px;
+  background: #e2e8f0;
+  color: #64748b;
+}
+
+.step-chip.done {
+  background: #dbeafe;
+  color: var(--primary);
+}
+
+.step-chip.current {
+  background: var(--primary);
+  color: #ffffff;
+}
+
 .budget-box {
   display: flex;
   justify-content: space-between;
@@ -557,6 +628,7 @@ input[type="number"] {
 .file-upload-btn:hover {
   background: #f1f5f9;
 }
+
 .modal-backdrop {
   display: none;
   position: fixed;
