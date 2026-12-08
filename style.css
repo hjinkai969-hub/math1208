@@ -258,6 +258,29 @@ input[type="number"] {
   border-radius: 6px;
 }
 
+.history-bar {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.history-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 0.88rem;
+}
+
+.history-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
 .card-actions {
   display: flex;
   gap: 6px;
@@ -292,7 +315,8 @@ input[type="number"] {
 
 .rec-list,
 .relation-list,
-.order-list {
+.order-list,
+.merchant-prod-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -399,18 +423,29 @@ input[type="number"] {
   color: #ffffff;
 }
 
-.budget-box {
+.budget-box,
+.promo-box {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .budget-box input {
   width: 150px;
   text-align: right;
   font-weight: 700;
+}
+
+.promo-box input {
+  flex: 1;
+  min-width: 120px;
+}
+
+.promo-box .btn-sm {
+  flex: 0 0 auto;
+  padding: 8px 12px;
 }
 
 .alert {
@@ -441,7 +476,7 @@ input[type="number"] {
   padding: 10px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  margin-bottom: 12px;
+  margin-bottom: 8px;
   text-align: center;
 }
 
@@ -452,7 +487,7 @@ input[type="number"] {
 }
 
 .summary-metrics strong {
-  font-size: 0.95rem;
+  font-size: 0.92rem;
 }
 
 .cart-items {
@@ -550,6 +585,30 @@ input[type="number"] {
   color: var(--danger-text);
 }
 
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+}
+
+.stat-box {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--surface-alt);
+}
+
+.stat-box span {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.stat-box strong {
+  font-size: 1.2rem;
+  color: var(--text);
+}
+
 .merchant-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
@@ -557,7 +616,8 @@ input[type="number"] {
 }
 
 .relation-row,
-.order-card {
+.order-card,
+.merchant-prod-row {
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px;
@@ -571,6 +631,42 @@ input[type="number"] {
 
 .order-card {
   align-items: flex-start;
+}
+
+.merchant-prod-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.merchant-prod-inputs input[type="number"] {
+  width: 105px;
+  padding: 6px 8px;
+  font-size: 0.85rem;
+}
+
+.merchant-prod-inputs input[type="text"] {
+  width: 170px;
+  padding: 6px 8px;
+  font-size: 0.85rem;
+}
+
+.btn-cancel-order {
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  border-radius: 7px;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  cursor: pointer;
+  transition: 0.15s ease;
+}
+
+.btn-cancel-order:hover {
+  background: #fee2e2;
+  border-color: #f87171;
 }
 
 .graph-wrapper {
@@ -646,12 +742,25 @@ input[type="number"] {
 
 .modal-card {
   width: 100%;
-  max-width: 420px;
+  max-width: 440px;
   background: var(--surface);
   border: 2px solid var(--danger-border);
   border-radius: var(--radius);
   padding: 20px;
   box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
+}
+
+.receipt-card {
+  border-color: var(--border);
+  max-width: 520px;
+}
+
+.receipt-body {
+  background: var(--surface-alt);
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 0.9rem;
 }
 
 .modal-danger-title {
@@ -679,19 +788,22 @@ input[type="number"] {
 .modal-danger-btn:hover {
   background: #991b1b;
 }
-.btn-cancel-order {
-  padding: 6px 12px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  border-radius: 7px;
-  border: 1px solid var(--danger-border);
-  background: var(--danger-bg);
-  color: var(--danger-text);
-  cursor: pointer;
-  transition: 0.15s ease;
-}
 
-.btn-cancel-order:hover {
-  background: #fee2e2;
-  border-color: #f87171;
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #receiptModal.open,
+  #receiptModal.open * {
+    visibility: visible;
+  }
+  #receiptModal.open {
+    position: static;
+    background: none;
+    padding: 0;
+  }
+  .modal-actions,
+  #btnCloseReceipt {
+    display: none !important;
+  }
 }
