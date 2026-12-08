@@ -519,7 +519,7 @@ function handleCheckout(e) {
   showFeedback("checkoutFeedback", `🎉 訂單 ${order.orderId} 已送出！可在下方「4. 客人訂單狀態查詢」追蹤進度。`, true);
 }
 
-/* ==================== 客人訂單狀態查詢 ==================== */
+/* ==================== 客人訂單狀態查詢與取消 ==================== */
 
 function getStatusBadgeClass(status) {
   switch (status) {
@@ -529,9 +529,38 @@ function getStatusBadgeClass(status) {
       return "status-shipped";
     case "已完成":
       return "status-done";
+    case "已取消":
+      return "alert-over";
     default:
       return "status-pending";
   }
+}
+
+/**
+ * 僅「待處理」訂單可取消，並自動補回商品庫存
+ */
+function cancelClientOrder(orderId) {
+  const ord = state.orders.find(o => o.orderId === orderId);
+  if (!ord) return;
+
+  if (ord.status !== "待處理") {
+    showFeedback("checkoutFeedback", `訂單 ${ord.orderId} 目前為「${ord.status}」，僅「待處理」狀態可取消。`, false);
+    return;
+  }
+
+  for (const item of ord.items || []) {
+    const prod = getProductById(item.productId);
+    if (prod) {
+      prod.stock += Number(item.qty) || 0;
+    }
+  }
+
+  ord.status = "已取消";
+  ord.cancelledAt = new Date().toLocaleString("zh-TW");
+
+  saveState();
+  renderAll();
+  showFeedback("checkoutFeedback", `✅ 訂單 ${ord.orderId} 已取消，並已自動補回對應商品庫存。`, true);
 }
 
 function renderClientOrderResults() {
@@ -561,13 +590,21 @@ function renderClientOrderResults() {
 
   container.innerHTML = matched
     .map(ord => {
+      const isCancelled = ord.status === "已取消";
+      const canCancel = ord.status === "待處理";
       const currentIdx = Math.max(0, ORDER_STEPS.indexOf(ord.status));
-      const stepsHtml = ORDER_STEPS.map((step, idx) => {
-        let cls = "step-chip";
-        if (idx < currentIdx) cls += " done";
-        else if (idx === currentIdx) cls += " current";
-        return `<div class="${cls}">${idx + 1}. ${escapeHtml(step)}</div>`;
-      }).join("");
+      const stepsHtml = isCancelled
+        ? `<div class="alert alert-over" style="margin:10px 0 0;">此訂單已於 ${escapeHtml(ord.cancelledAt || "近期")} 取消，商品庫存已自動補回。</div>`
+        : `<div class="progress-steps" aria-label="訂單配送進度">${ORDER_STEPS.map((step, idx) => {
+            let cls = "step-chip";
+            if (idx < currentIdx) cls += " done";
+            else if (idx === currentIdx) cls += " current";
+            return `<div class="${cls}">${idx + 1}. ${escapeHtml(step)}</div>`;
+          }).join("")}</div>`;
+
+      const actionHtml = canCancel
+        ? `<button type="button" class="btn-cancel-order" onclick="cancelClientOrder('${escapeHtml(ord.orderId)}')">取消訂單</button>`
+        : `<span class="muted">${isCancelled ? "已取消" : "已進入處理流程，無法取消"}</span>`;
 
       return `
         <div class="order-card" style="flex-direction:column;align-items:stretch;">
@@ -581,12 +618,15 @@ function renderClientOrderResults() {
               <div class="muted">下單時間：${escapeHtml(ord.createdAt)}｜收件人：${escapeHtml(ord.buyerName)}（${escapeHtml(ord.buyerEmail)}）</div>
               <div class="muted">配送地址：${escapeHtml(ord.buyerAddress)}</div>
             </div>
-            <div class="prod-price">${formatPrice(ord.total)}</div>
+            <div style="text-align:right;">
+              <div class="prod-price">${formatPrice(ord.total)}</div>
+              <div style="margin-top:6px;">${actionHtml}</div>
+            </div>
           </div>
           <div style="font-size:0.88rem;">
             購買明細：${ord.items.map(i => `${escapeHtml(i.name)} × ${i.qty}（${formatPrice(i.subtotal)}）`).join("、")}
           </div>
-          <div class="progress-steps" aria-label="訂單配送進度">${stepsHtml}</div>
+          ${stepsHtml}
         </div>
       `;
     })
@@ -1178,6 +1218,7 @@ function renderOrders() {
             <option value="備貨中" ${ord.status === "備貨中" ? "selected" : ""}>備貨中</option>
             <option value="已出貨" ${ord.status === "已出貨" ? "selected" : ""}>已出貨</option>
             <option value="已完成" ${ord.status === "已完成" ? "selected" : ""}>已完成</option>
+            <option value="已取消" ${ord.status === "已取消" ? "selected" : ""}>已取消</option>
           </select>
         </div>
       </div>
@@ -1189,8 +1230,17 @@ function renderOrders() {
 function updateOrderStatus(orderId, newStatus) {
   const ord = state.orders.find(o => o.orderId === orderId);
   if (ord) {
+    const prevStatus = ord.status;
+    if (prevStatus !== "已取消" && newStatus === "已取消") {
+      for (const item of ord.items || []) {
+        const prod = getProductById(item.productId);
+        if (prod) prod.stock += Number(item.qty) || 0;
+      }
+      ord.cancelledAt = new Date().toLocaleString("zh-TW");
+    }
     ord.status = newStatus;
     saveState();
+    renderProducts();
     renderOrders();
     renderClientOrderResults();
   }
