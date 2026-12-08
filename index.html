@@ -11,7 +11,7 @@
     <div class="container topbar-inner">
       <div>
         <h1>智慧商品關聯推薦系統 <span class="badge">SmartPick</span></h1>
-        <p class="subtitle">結合集合論、二元關係與加權關聯圖的多品類智慧購物＆店端管理平台</p>
+        <p class="subtitle">結合集合論、二元關係、$R^2$ 合成與加權關聯圖的多品類智慧購物＆店端管理平台</p>
       </div>
       <nav class="mode-switch" aria-label="視角切換">
         <button id="btnClientView" class="nav-btn active" type="button">🛍️ 用戶端購物</button>
@@ -25,7 +25,7 @@
     <!-- ==================== 用戶端視角 ==================== -->
     <section id="clientView" class="view active">
       <div class="client-layout">
-        <!-- 左側：商品篩選、商品目錄、關聯推薦與客人訂單查詢 -->
+        <!-- 左側：商品篩選、商品目錄、歷史瀏覽、關聯推薦與客人訂單查詢 -->
         <div class="catalog-column">
           <div class="card">
             <div class="card-header-row">
@@ -37,13 +37,24 @@
               </div>
             </div>
             <div id="productGrid" class="product-grid"></div>
+
+            <div class="history-bar">
+              <div class="history-header">
+                <strong>🕒 歷史瀏覽紀錄（集合 $H$）</strong>
+                <label class="history-toggle">
+                  <input id="useHistoryInRec" type="checkbox" checked />
+                  納入推薦參考
+                </label>
+              </div>
+              <div id="historyList" class="tag-row"></div>
+            </div>
           </div>
 
           <div class="card rec-card">
             <div class="card-header-row">
               <div>
-                <h2>2. 智慧關聯推薦（依關聯分數排序）</h2>
-                <p id="recContextText" class="muted">點擊上方任一商品，系統將依加權關聯圖與集合交集計算推薦分數。</p>
+                <h2>2. 智慧關聯推薦（含 $R^2$ 兩步路徑與集合交集）</h2>
+                <p id="recContextText" class="muted">點擊上方任一商品，系統將依加權關聯圖、兩步路徑與集合交集計算推薦分數。</p>
               </div>
               <div class="rec-mode-group">
                 <select id="recModeSelect" aria-label="推薦計算模式">
@@ -74,7 +85,7 @@
           </div>
         </div>
 
-        <!-- 右側：預算設定、購物車與結帳表單 -->
+        <!-- 右側：預算設定、折扣碼與免運、購物車與結帳表單 -->
         <aside class="cart-column">
           <div class="card">
             <h2>3. 預算設定與購物車</h2>
@@ -83,15 +94,25 @@
               <input id="budgetInput" type="number" min="0" step="100" value="8000" />
             </div>
 
+            <div class="promo-box">
+              <label for="promoInput">折扣碼：</label>
+              <input id="promoInput" type="text" placeholder="SMART200 / CAMP10 / FREESHIP" />
+              <button id="btnApplyPromo" class="btn-sm" type="button">套用</button>
+            </div>
+            <div id="promoHint" class="muted" style="margin-bottom:10px;">
+              可用示範碼：<code>SMART200</code>（折 NT$ 200）、<code>CAMP10</code>（9 折）、<code>FREESHIP</code>（免運）；滿 NT$ 3,000 自動免運（未滿運費 NT$ 100）。
+            </div>
+
             <div id="budgetAlert" class="alert alert-ok" role="status">
               目前尚未加入商品，預算剩餘 NT$ 8,000。
             </div>
 
             <div class="summary-metrics">
               <div><span>已選件數</span><strong id="cartCount">0 件</strong></div>
-              <div><span>購物車總額</span><strong id="cartTotal">NT$ 0</strong></div>
+              <div><span>實付總額（含運）</span><strong id="cartTotal">NT$ 0</strong></div>
               <div><span>預算差額</span><strong id="budgetDiff">+NT$ 8,000</strong></div>
             </div>
+            <div id="priceBreakdownText" class="muted" style="margin-bottom:10px;"></div>
 
             <div id="cartItems" class="cart-items"></div>
 
@@ -119,6 +140,15 @@
 
     <!-- ==================== 店端管理後台視角 ==================== -->
     <section id="merchantView" class="view">
+      <!-- 店端營運統計摘要 -->
+      <div class="card">
+        <div class="card-header-row">
+          <h2>店端：營運統計摘要儀表板</h2>
+          <span class="pill">即時統計</span>
+        </div>
+        <div id="merchantStatsGrid" class="stats-grid"></div>
+      </div>
+
       <div class="merchant-grid">
         <!-- 新增商品（含唯一性驗證） -->
         <div class="card">
@@ -185,6 +215,18 @@
           <h3 class="sub-heading">目前關聯邊清單</h3>
           <div id="relationList" class="relation-list"></div>
         </div>
+      </div>
+
+      <!-- 店端商品編輯、補貨 +10 與上下架 -->
+      <div class="card full-width-card">
+        <div class="card-header-row">
+          <div>
+            <h2>店端：商品庫存維護、編輯與上下架管理</h2>
+            <p class="muted">可直接調整單價、庫存、標籤，按「+10 補貨」，或切換上架／下架狀態。</p>
+          </div>
+          <span id="merchantProdCountBadge" class="pill">共 0 項商品</span>
+        </div>
+        <div id="merchantProductList" class="merchant-prod-list"></div>
       </div>
 
       <!-- 關聯圖視覺化節點連線 -->
@@ -271,6 +313,20 @@
       <div class="modal-actions">
         <button id="btnModalClose" class="btn-secondary" type="button">返回調整購物車</button>
         <button id="btnModalConfirmOrder" class="btn-primary modal-danger-btn" type="button" style="display:none;">仍要送出訂單</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 訂單明細收據 Modal -->
+  <div id="receiptModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="receiptTitle">
+    <div class="modal-card receipt-card">
+      <div class="card-header-row" style="margin-bottom:8px;">
+        <h3 id="receiptTitle" style="margin:0;">🧾 訂單明細收據</h3>
+        <button id="btnCloseReceipt" class="btn-sm" type="button">✕ 關閉</button>
+      </div>
+      <div id="receiptBody" class="receipt-body"></div>
+      <div class="modal-actions" style="margin-top:14px;">
+        <button id="btnPrintReceipt" class="btn-primary" type="button">🖨️ 列印收據</button>
       </div>
     </div>
   </div>
