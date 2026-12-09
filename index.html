@@ -95,7 +95,7 @@
           </div>
         </div>
 
-        <!-- 右側：預算設定、折扣／自訂優惠、購物車與結帳 -->
+        <!-- 右側：預算設定、折扣碼、購物車與結帳 -->
         <aside class="client-aside">
           <div class="panel sticky-panel">
             <h2>預算設定與購物車</h2>
@@ -111,15 +111,8 @@
               <button id="btnApplyPromo" class="btn-sm" type="button">套用</button>
             </div>
 
-            <div class="promo-box">
-              <label for="customDiscountAmtInput">自訂折抵（元）：</label>
-              <input id="customDiscountAmtInput" type="number" min="0" step="10" value="0" placeholder="0" />
-              <label for="customDiscountPctInput">自訂折數（%）：</label>
-              <input id="customDiscountPctInput" type="number" min="0" max="90" step="1" value="0" placeholder="0" />
-            </div>
-
             <div id="promoHint" class="muted" style="margin-bottom:10px;">
-              可用示範碼：<code>SMART200</code>（折 NT$ 200）、<code>CAMP10</code>（9 折）、<code>FREESHIP</code>（免運）；也可直接輸入自訂折抵金額或折扣百分比（例如輸入 <code>15</code> 代表折 15%），滿 NT$ 3,000 自動免運。
+              可用折扣碼：<code>SMART200</code>（折 NT$ 200）、<code>CAMP10</code>（9 折）、<code>FREESHIP</code>（免運），或輸入商家設定之專屬優惠碼；滿 NT$ 3,000 自動免運。
             </div>
 
             <div id="budgetSummary" class="budget-summary"></div>
@@ -252,6 +245,41 @@
           <hr class="divider" />
           <h3>目前有向關聯邊列表</h3>
           <div id="relationList" class="relation-list"></div>
+        </div>
+
+        <div class="panel">
+          <h2>商家折扣優惠設定</h2>
+          <form id="merchantPromoForm" class="stack-form">
+            <label class="checkbox-inline" for="merchantPromoEnabled">
+              <input id="merchantPromoEnabled" type="checkbox" checked />
+              <span>啟用商家折扣優惠</span>
+            </label>
+
+            <div class="form-row">
+              <div class="form-field">
+                <label for="merchantDiscountAmt">商家折抵金額（NT$）</label>
+                <input id="merchantDiscountAmt" type="number" min="0" step="10" value="0" />
+              </div>
+              <div class="form-field">
+                <label for="merchantDiscountPct">商家折扣百分比（%）</label>
+                <input id="merchantDiscountPct" type="number" min="0" max="90" step="1" value="0" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-field">
+                <label for="merchantPromoCode">商家專屬折扣碼（選填）</label>
+                <input id="merchantPromoCode" type="text" placeholder="例如：VIP500" />
+              </div>
+              <div class="form-field">
+                <label for="merchantPromoCodeAmt">專屬折扣碼折抵（NT$）</label>
+                <input id="merchantPromoCodeAmt" type="number" min="0" step="10" value="0" />
+              </div>
+            </div>
+
+            <button class="btn-primary" type="submit">儲存商家折扣設定</button>
+            <div id="merchantPromoFeedback" class="feedback" aria-live="polite"></div>
+          </form>
         </div>
       </div>
 
