@@ -1842,12 +1842,15 @@ function bindEvents() {
     e.target.value = "";
   });
 
-  // 預算超額通知彈窗按鈕
+ // 預算超額通知彈窗按鈕
   document.getElementById("btnModalClose")?.addEventListener("click", closeOverBudgetModal);
   document.getElementById("btnModalConfirmOrder")?.addEventListener("click", () => {
-    pendingOverBudgetCheckout = true;
     closeOverBudgetModal();
-    document.getElementById("checkoutForm")?.requestSubmit();
+    pendingOverBudgetCheckout = true;
+    const form = document.getElementById("checkoutForm");
+    if (form) {
+      form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    }
   });
 
   // 收據彈窗按鈕
