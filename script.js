@@ -13,8 +13,13 @@ function createDefaultState() {
     budget: 8000,
     promoCode: "",
     appliedPromo: "",
-    customDiscountAmount: 0,
-    customDiscountPercent: 0,
+    merchantPromo: {
+      enabled: true,
+      discountAmount: 0,
+      discountPercent: 0,
+      customCode: "",
+      customCodeAmount: 0
+    },
     paymentMethod: "信用卡",
     carrierType: "無載具／紙本發票",
     carrierNumber: "",
@@ -236,6 +241,10 @@ function loadState() {
     return {
       ...def,
       ...parsed,
+      merchantPromo: {
+        ...def.merchantPromo,
+        ...(parsed.merchantPromo || {})
+      },
       products: Array.isArray(parsed.products) ? parsed.products : def.products,
       relations: Array.isArray(parsed.relations) ? parsed.relations : def.relations,
       orders: Array.isArray(parsed.orders) ? parsed.orders : def.orders,
@@ -412,7 +421,7 @@ function computeRecommendations() {
   return { results, basisIds };
 }
 
-// ==================== 預算、折扣與購物車 ====================
+// ==================== 預算、商家折扣與購物車 ====================
 function computeCartPricing() {
   let itemCount = 0;
   let subtotal = 0;
@@ -427,6 +436,9 @@ function computeCartPricing() {
   let codeDiscount = 0;
   const labels = [];
   const code = state.appliedPromo.trim().toUpperCase();
+  const mp = state.merchantPromo || {};
+  const merchantCustomCode = (mp.customCode || "").trim().toUpperCase();
+  const merchantCustomCodeAmt = Math.max(0, Number(mp.customCodeAmount) || 0);
 
   if (subtotal > 0) {
     if (code === "SMART200") {
@@ -435,24 +447,32 @@ function computeCartPricing() {
     } else if (code === "CAMP10") {
       codeDiscount = Math.round(subtotal * 0.1);
       labels.push(`折扣碼 CAMP10（折 ${formatPrice(codeDiscount)}）`);
+    } else if (mp.enabled && merchantCustomCode && code === merchantCustomCode && merchantCustomCodeAmt > 0) {
+      codeDiscount = Math.min(subtotal, merchantCustomCodeAmt);
+      labels.push(`商家折扣碼 ${merchantCustomCode}（折 ${formatPrice(codeDiscount)}）`);
     }
   }
 
   const afterCode = Math.max(0, subtotal - codeDiscount);
-  const customPct = Math.min(90, Math.max(0, Number(state.customDiscountPercent) || 0));
-  const customPctDiscount = customPct > 0 ? Math.round(afterCode * (customPct / 100)) : 0;
-  if (customPct > 0 && subtotal > 0) {
-    labels.push(`自訂折 ${customPct}%（折 ${formatPrice(customPctDiscount)}）`);
+  let merchantPctDiscount = 0;
+  let merchantAmtDiscount = 0;
+
+  if (mp.enabled && subtotal > 0) {
+    const pct = Math.min(90, Math.max(0, Number(mp.discountPercent) || 0));
+    if (pct > 0) {
+      merchantPctDiscount = Math.round(afterCode * (pct / 100));
+      labels.push(`商家優惠 ${pct}%（折 ${formatPrice(merchantPctDiscount)}）`);
+    }
+
+    const afterPct = Math.max(0, afterCode - merchantPctDiscount);
+    const amt = Math.max(0, Number(mp.discountAmount) || 0);
+    if (amt > 0) {
+      merchantAmtDiscount = Math.min(afterPct, amt);
+      labels.push(`商家折抵 ${formatPrice(merchantAmtDiscount)}`);
+    }
   }
 
-  const afterPct = Math.max(0, afterCode - customPctDiscount);
-  const customAmtRaw = Math.max(0, Number(state.customDiscountAmount) || 0);
-  const customAmtDiscount = Math.min(afterPct, customAmtRaw);
-  if (customAmtDiscount > 0 && subtotal > 0) {
-    labels.push(`自訂折抵 ${formatPrice(customAmtDiscount)}`);
-  }
-
-  const discount = codeDiscount + customPctDiscount + customAmtDiscount;
+  const discount = codeDiscount + merchantPctDiscount + merchantAmtDiscount;
   const promoLabel = labels.length > 0 ? labels.join("、") : "無";
 
   const afterDiscount = Math.max(0, subtotal - discount);
@@ -880,15 +900,6 @@ function renderCart() {
     promoInput.value = state.promoCode;
   }
 
-  const amtInput = document.getElementById("customDiscountAmtInput");
-  const pctInput = document.getElementById("customDiscountPctInput");
-  if (amtInput && document.activeElement !== amtInput) {
-    amtInput.value = state.customDiscountAmount;
-  }
-  if (pctInput && document.activeElement !== pctInput) {
-    pctInput.value = state.customDiscountPercent;
-  }
-
   const paymentSelect = document.getElementById("paymentMethod");
   if (paymentSelect && document.activeElement !== paymentSelect && state.paymentMethod) {
     paymentSelect.value = state.paymentMethod;
@@ -1048,6 +1059,21 @@ function renderMerchantStats() {
     <div class="stat-card"><div class="stat-label">待處理訂單</div><div class="stat-value">${pendingCount}</div></div>
     <div class="stat-card"><div class="stat-label">已取消訂單</div><div class="stat-value">${cancelledCount}</div></div>
   `;
+}
+
+function renderMerchantPromoForm() {
+  const mp = state.merchantPromo || {};
+  const enabledEl = document.getElementById("merchantPromoEnabled");
+  const amtEl = document.getElementById("merchantDiscountAmt");
+  const pctEl = document.getElementById("merchantDiscountPct");
+  const codeEl = document.getElementById("merchantPromoCode");
+  const codeAmtEl = document.getElementById("merchantPromoCodeAmt");
+
+  if (enabledEl && document.activeElement !== enabledEl) enabledEl.checked = Boolean(mp.enabled);
+  if (amtEl && document.activeElement !== amtEl) amtEl.value = Number(mp.discountAmount) || 0;
+  if (pctEl && document.activeElement !== pctEl) pctEl.value = Number(mp.discountPercent) || 0;
+  if (codeEl && document.activeElement !== codeEl) codeEl.value = mp.customCode || "";
+  if (codeAmtEl && document.activeElement !== codeAmtEl) codeAmtEl.value = Number(mp.customCodeAmount) || 0;
 }
 
 function renderRelationSelectsAndList() {
@@ -1298,6 +1324,7 @@ function renderAll() {
   renderCart();
   renderClientOrders();
   renderMerchantStats();
+  renderMerchantPromoForm();
   renderRelationSelectsAndList();
   renderMerchantProductsTable();
   renderRelationGraph();
@@ -1352,7 +1379,8 @@ function exportJson() {
   const payload = {
     products: state.products,
     relations: state.relations,
-    orders: state.orders
+    orders: state.orders,
+    merchantPromo: state.merchantPromo
   };
   downloadFile("smartpick-data.json", JSON.stringify(payload, null, 2), "application/json");
   showFeedback("ioFeedback", "已匯出 smartpick-data.json。", true);
@@ -1370,6 +1398,12 @@ function handleImportJson(file) {
       state.products = data.products;
       state.relations = data.relations;
       state.orders = data.orders;
+      if (data.merchantPromo && typeof data.merchantPromo === "object") {
+        state.merchantPromo = {
+          ...createDefaultState().merchantPromo,
+          ...data.merchantPromo
+        };
+      }
       if (state.products[0]) state.selectedProductId = state.products[0].id;
       saveState();
       renderAll();
@@ -1521,7 +1555,7 @@ function bindEvents() {
   document.getElementById("btnViewClient")?.addEventListener("click", () => {
     state.view = "client";
     saveState();
-    renderViewSwitch();
+    renderAll();
   });
 
   document.getElementById("btnViewMerchant")?.addEventListener("click", () => {
@@ -1627,6 +1661,8 @@ function bindEvents() {
     const input = document.getElementById("promoInput");
     const raw = (input ? input.value : state.promoCode).trim().toUpperCase();
     state.promoCode = raw;
+    const merchantCustomCode = ((state.merchantPromo && state.merchantPromo.customCode) || "").trim().toUpperCase();
+
     if (!raw) {
       state.appliedPromo = "";
       saveState();
@@ -1634,29 +1670,40 @@ function bindEvents() {
       showFeedback("checkoutFeedback", "已清除折扣碼。", true);
       return;
     }
-    if (["SMART200", "CAMP10", "FREESHIP"].includes(raw)) {
+
+    const validCodes = ["SMART200", "CAMP10", "FREESHIP"];
+    if (merchantCustomCode) validCodes.push(merchantCustomCode);
+
+    if (validCodes.includes(raw)) {
       state.appliedPromo = raw;
       saveState();
       renderCart();
       checkOverBudgetNotice(computeCartPricing().finalTotal);
       showFeedback("checkoutFeedback", `已套用折扣碼 ${raw}。`, true);
     } else {
-      showFeedback("checkoutFeedback", `無效的折扣碼「${raw}」，請使用 SMART200、CAMP10 或 FREESHIP。`, false);
+      showFeedback("checkoutFeedback", `無效的折扣碼「${raw}」。`, false);
     }
   });
 
-  document.getElementById("customDiscountAmtInput")?.addEventListener("input", e => {
-    state.customDiscountAmount = Math.max(0, Number(e.target.value) || 0);
-    saveState();
-    renderCart();
-    checkOverBudgetNotice(computeCartPricing().finalTotal);
-  });
+  document.getElementById("merchantPromoForm")?.addEventListener("submit", e => {
+    e.preventDefault();
+    const enabled = Boolean(document.getElementById("merchantPromoEnabled")?.checked);
+    const discountAmount = Math.max(0, Number(document.getElementById("merchantDiscountAmt")?.value) || 0);
+    const discountPercent = Math.min(90, Math.max(0, Number(document.getElementById("merchantDiscountPct")?.value) || 0));
+    const customCode = (document.getElementById("merchantPromoCode")?.value || "").trim().toUpperCase();
+    const customCodeAmount = Math.max(0, Number(document.getElementById("merchantPromoCodeAmt")?.value) || 0);
 
-  document.getElementById("customDiscountPctInput")?.addEventListener("input", e => {
-    state.customDiscountPercent = Math.min(90, Math.max(0, Number(e.target.value) || 0));
+    state.merchantPromo = {
+      enabled,
+      discountAmount,
+      discountPercent,
+      customCode,
+      customCodeAmount
+    };
+
     saveState();
     renderCart();
-    checkOverBudgetNotice(computeCartPricing().finalTotal);
+    showFeedback("merchantPromoFeedback", "已儲存商家折扣優惠設定並同步至購物車。", true);
   });
 
   document.getElementById("paymentMethod")?.addEventListener("change", e => {
