@@ -3,20 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>智慧商品關聯推薦系統 SmartPick</title>
+  <title>智慧商品關聯推薦系統｜SmartPick</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="container topbar-inner">
-      <div>
+    <div class="topbar-inner">
+      <div class="brand">
         <h1>智慧商品關聯推薦系統 <span class="badge">SmartPick</span></h1>
-        <p class="subtitle">結合集合論、二元關係、$R^2$ 合成與加權關聯圖的多品類智慧購物＆店端管理平台</p>
+        <p class="subtitle">結合集合論、二元關係、$R^2$ 合成與加權關聯圖的多品類智慧購物 &amp; 店端管理平台</p>
       </div>
-      <nav class="mode-switch" aria-label="視角切換">
-        <button id="btnClientView" class="nav-btn active" type="button">🛍️ 用戶端購物</button>
-        <button id="btnMerchantView" class="nav-btn" type="button">🏪 店端管理後台</button>
-        <button id="btnResetDemo" class="nav-btn ghost" type="button" title="還原預設商品與訂單資料">↺ 重置示範資料</button>
+
+      <nav class="role-switch" aria-label="視角切換">
+        <button id="btnViewClient" class="role-btn active" type="button">🛍️ 用戶端購物</button>
+        <button id="btnViewMerchant" class="role-btn" type="button">🏪 店端管理後台</button>
+        <button id="btnResetDemo" class="btn-ghost" type="button" title="還原預設商品、關聯分數與示範訂單">↺ 重置示範資料</button>
       </nav>
     </div>
   </header>
@@ -24,71 +25,81 @@
   <main class="container">
     <!-- ==================== 用戶端視角 ==================== -->
     <section id="clientView" class="view active">
-      <div class="client-layout">
-        <!-- 左側：商品篩選、商品目錄、歷史瀏覽、關聯推薦與客人訂單查詢 -->
-        <div class="catalog-column">
-          <div class="card">
-            <div class="card-header-row">
-              <h2>1. 選擇主商品與類別</h2>
-              <div class="filter-group">
-                <label for="categoryFilter">品類：</label>
-                <select id="categoryFilter"></select>
-                <input id="searchInput" type="text" placeholder="搜尋商品名稱或標籤..." />
+      <div class="client-grid">
+        <!-- 左側：商品挑選、智慧推薦、歷史瀏覽與客人查單 -->
+        <div class="client-main">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>1. 挑選基準商品</h2>
+              <div class="filters">
+                <select id="categoryFilter" aria-label="商品類別篩選">
+                  <option value="ALL">全部品類</option>
+                  <option value="3C電腦">3C 電腦</option>
+                  <option value="露營用品">露營用品</option>
+                  <option value="化妝保養">化妝保養</option>
+                  <option value="廚房家電">廚房家電</option>
+                  <option value="居家生活">居家生活</option>
+                  <option value="運動健身">運動健身</option>
+                </select>
+                <input id="searchInput" type="search" placeholder="搜尋商品名稱、編號或標籤..." />
               </div>
             </div>
             <div id="productGrid" class="product-grid"></div>
-
-            <div class="history-bar">
-              <div class="history-header">
-                <strong>🕒 歷史瀏覽紀錄（集合 $H$）</strong>
-                <label class="history-toggle">
-                  <input id="useHistoryInRec" type="checkbox" checked />
-                  納入推薦參考
-                </label>
-              </div>
-              <div id="historyList" class="tag-row"></div>
-            </div>
           </div>
 
-          <div class="card rec-card">
-            <div class="card-header-row">
-              <div>
-                <h2>2. 智慧關聯推薦（含 $R^2$ 兩步路徑與集合交集）</h2>
-                <p id="recContextText" class="muted">點擊上方任一商品，系統將依加權關聯圖、兩步路徑與集合交集計算推薦分數。</p>
-              </div>
-              <div class="rec-mode-group">
-                <select id="recModeSelect" aria-label="推薦計算模式">
-                  <option value="single">單一基準商品推薦</option>
-                  <option value="cart">購物車多商品合併推薦</option>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>2. 智慧關聯推薦</h2>
+              <div class="rec-controls">
+                <label for="recModeSelect">推薦模式：</label>
+                <select id="recModeSelect">
+                  <option value="single">依選定單一商品推薦</option>
+                  <option value="cart">依購物車多商品合併推薦</option>
                 </select>
-                <span id="activeBaseBadge" class="pill">尚未選定基準商品</span>
               </div>
             </div>
-            <div id="recommendationList" class="rec-list"></div>
+            <div id="recBasisBanner" class="basis-banner"></div>
+            <div id="recommendList" class="recommend-list"></div>
           </div>
 
-          <!-- 客人訂單狀態查詢 -->
-          <div class="card">
-            <div class="card-header-row">
-              <div>
-                <h2>4. 客人訂單狀態查詢</h2>
-                <p class="muted">輸入訂單編號（例如 ORD-123456）、收件人姓名或聯絡方式即可查詢即時配送進度。</p>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>3. 歷史瀏覽紀錄</h2>
+              <div class="history-actions">
+                <label class="checkbox-inline" for="includeHistoryInRec">
+                  <input id="includeHistoryInRec" type="checkbox" checked />
+                  <span>納入推薦參考</span>
+                </label>
+                <button id="btnClearHistory" class="btn-ghost btn-sm" type="button">清除紀錄</button>
               </div>
-              <span class="pill">與店端狀態即時同步</span>
             </div>
-            <form id="orderLookupForm" class="lookup-bar">
-              <input id="orderLookupInput" type="text" placeholder="請輸入訂單編號、收件人姓名或信箱/電話..." />
-              <button class="btn-secondary" type="submit">🔍 查詢訂單</button>
-              <button id="btnShowAllClientOrders" class="btn-sm" type="button">顯示全部紀錄</button>
-            </form>
-            <div id="clientOrderResults" class="order-list" style="margin-top:12px;"></div>
+            <p class="muted" style="margin-bottom:10px;">
+              記錄您最近點選瀏覽的商品集合 $H$（最多保留 8 筆），點擊可快速切換基準商品並查看推薦。
+            </p>
+            <div id="historyList" class="history-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>4. 客人訂單狀態查詢</h2>
+              <div class="filters">
+                <input id="orderLookupInput" type="search" placeholder="輸入訂單編號（如 ORD-...）、姓名或聯絡方式..." />
+                <button id="btnLookupOrder" class="btn-sm" type="button">查詢訂單</button>
+                <button id="btnShowAllClientOrders" class="btn-ghost btn-sm" type="button">顯示全部紀錄</button>
+              </div>
+            </div>
+            <p class="muted" style="margin-bottom:12px;">
+              可查詢訂單處理進度、檢視／列印明細收據；若訂單狀態仍在「<strong>待處理</strong>」，可直接取消訂單並自動補回商品庫存。
+            </p>
+            <div id="clientOrderLookupResult" class="order-list"></div>
           </div>
         </div>
 
-        <!-- 右側：預算設定、折扣碼與免運、購物車與結帳表單 -->
-        <aside class="cart-column">
-          <div class="card">
-            <h2>3. 預算設定與購物車</h2>
+        <!-- 右側：預算設定、折扣／自訂優惠、購物車與結帳 -->
+        <aside class="client-aside">
+          <div class="panel sticky-panel">
+            <h2>預算設定與購物車</h2>
+
             <div class="budget-box">
               <label for="budgetInput">消費預算上限（NT$）：</label>
               <input id="budgetInput" type="number" min="0" step="100" value="8000" />
@@ -99,21 +110,19 @@
               <input id="promoInput" type="text" placeholder="SMART200 / CAMP10 / FREESHIP" />
               <button id="btnApplyPromo" class="btn-sm" type="button">套用</button>
             </div>
+
+            <div class="promo-box">
+              <label for="customDiscountAmtInput">自訂折抵（元）：</label>
+              <input id="customDiscountAmtInput" type="number" min="0" step="10" value="0" placeholder="0" />
+              <label for="customDiscountPctInput">自訂折數（%）：</label>
+              <input id="customDiscountPctInput" type="number" min="0" max="90" step="1" value="0" placeholder="0" />
+            </div>
+
             <div id="promoHint" class="muted" style="margin-bottom:10px;">
-              可用示範碼：<code>SMART200</code>（折 NT$ 200）、<code>CAMP10</code>（9 折）、<code>FREESHIP</code>（免運）；滿 NT$ 3,000 自動免運（未滿運費 NT$ 100）。
+              可用示範碼：<code>SMART200</code>（折 NT$ 200）、<code>CAMP10</code>（9 折）、<code>FREESHIP</code>（免運）；也可直接輸入自訂折抵金額或折扣百分比（例如輸入 <code>15</code> 代表折 15%），滿 NT$ 3,000 自動免運。
             </div>
 
-            <div id="budgetAlert" class="alert alert-ok" role="status">
-              目前尚未加入商品，預算剩餘 NT$ 8,000。
-            </div>
-
-            <div class="summary-metrics">
-              <div><span>已選件數</span><strong id="cartCount">0 件</strong></div>
-              <div><span>實付總額（含運）</span><strong id="cartTotal">NT$ 0</strong></div>
-              <div><span>預算差額</span><strong id="budgetDiff">+NT$ 8,000</strong></div>
-            </div>
-            <div id="priceBreakdownText" class="muted" style="margin-bottom:10px;"></div>
-
+            <div id="budgetSummary" class="budget-summary"></div>
             <div id="cartItems" class="cart-items"></div>
 
             <form id="checkoutForm" class="checkout-form">
@@ -130,6 +139,28 @@
                 <label for="buyerAddress">配送地址 / 取貨備註 *</label>
                 <input id="buyerAddress" type="text" required placeholder="例如：台中市霧峰區柳豐路..." />
               </div>
+              <div class="form-field">
+                <label for="paymentMethod">付款管道 *</label>
+                <select id="paymentMethod">
+                  <option value="信用卡">💳 信用卡</option>
+                  <option value="LINE Pay">💚 LINE Pay</option>
+                  <option value="街口支付">🔴 街口支付</option>
+                  <option value="貨到付款">💵 貨到付款</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="carrierType">發票載具類型</label>
+                <select id="carrierType">
+                  <option value="無載具／紙本發票">無載具／紙本發票</option>
+                  <option value="手機條碼載具">手機條碼載具（例如 /ABC1234）</option>
+                  <option value="自然人憑證載具">自然人憑證載具</option>
+                  <option value="會員載具">會員載具</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="carrierNumber">載具號碼</label>
+                <input id="carrierNumber" type="text" placeholder="選擇載具後可輸入載具編號" />
+              </div>
               <button id="btnCheckout" class="btn-primary" type="submit">送出訂單</button>
               <div id="checkoutFeedback" class="feedback" aria-live="polite"></div>
             </form>
@@ -140,193 +171,213 @@
 
     <!-- ==================== 店端管理後台視角 ==================== -->
     <section id="merchantView" class="view">
-      <!-- 店端營運統計摘要 -->
-      <div class="card">
-        <div class="card-header-row">
-          <h2>店端：營運統計摘要儀表板</h2>
-          <span class="pill">即時統計</span>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>營運統計摘要儀表板</h2>
+          <span class="muted">即時反映商品上架狀態、關聯邊數量與有效訂單營收</span>
         </div>
-        <div id="merchantStatsGrid" class="stats-grid"></div>
+        <div id="merchantStats" class="stats-grid"></div>
       </div>
 
-      <div class="merchant-grid">
-        <!-- 新增商品（含唯一性驗證） -->
-        <div class="card">
-          <h2>店端：新增商品（嚴格防重複）</h2>
-          <p class="muted">系統會檢查商品 ID 與商品名稱是否已存在，避免重複建檔。</p>
+      <div class="merchant-top-grid">
+        <div class="panel">
+          <h2>新增商品</h2>
           <form id="addProductForm" class="stack-form">
-            <div class="form-field">
-              <label for="newProdId">商品編號（唯一）*</label>
-              <input id="newProdId" type="text" required placeholder="例如：CAMP-009" />
+            <div class="form-row">
+              <div class="form-field">
+                <label for="newProdId">商品編號 *</label>
+                <input id="newProdId" type="text" required placeholder="例如：TECH-006" />
+              </div>
+              <div class="form-field">
+                <label for="newProdCategory">商品類別 *</label>
+                <select id="newProdCategory" required>
+                  <option value="3C電腦">3C 電腦</option>
+                  <option value="露營用品">露營用品</option>
+                  <option value="化妝保養">化妝保養</option>
+                  <option value="廚房家電">廚房家電</option>
+                  <option value="居家生活">居家生活</option>
+                  <option value="運動健身">運動健身</option>
+                </select>
+              </div>
             </div>
+
             <div class="form-field">
-              <label for="newProdName">商品名稱（唯一）*</label>
-              <input id="newProdName" type="text" required placeholder="例如：輕量摺疊月亮椅" />
+              <label for="newProdName">商品名稱 *</label>
+              <input id="newProdName" type="text" required placeholder="例如：USB-C 多功能擴充 Hub" />
             </div>
+
+            <div class="form-row">
+              <div class="form-field">
+                <label for="newProdPrice">單價（NT$）*</label>
+                <input id="newProdPrice" type="number" min="1" required placeholder="1290" />
+              </div>
+              <div class="form-field">
+                <label for="newProdStock">初始庫存 *</label>
+                <input id="newProdStock" type="number" min="0" required placeholder="20" />
+              </div>
+            </div>
+
             <div class="form-field">
-              <label for="newProdCategory">所屬類別 *</label>
-              <select id="newProdCategory">
-                <option value="3C 電腦">3C 電腦</option>
-                <option value="露營用品">露營用品</option>
-                <option value="化妝保養">化妝保養</option>
-                <option value="廚房家電">廚房家電</option>
-                <option value="居家生活">居家生活</option>
-                <option value="運動健身">運動健身</option>
-              </select>
+              <label for="newProdTags">特徵標籤（以逗號分隔，用於集合交集）</label>
+              <input id="newProdTags" type="text" placeholder="例如：電腦, 轉接, 辦公, 擴充" />
             </div>
-            <div class="form-field">
-              <label for="newProdPrice">單價（NT$）*</label>
-              <input id="newProdPrice" type="number" min="1" step="1" required placeholder="例如：1280" />
-            </div>
-            <div class="form-field">
-              <label for="newProdStock">庫存數量 *</label>
-              <input id="newProdStock" type="number" min="0" step="1" required placeholder="例如：20" />
-            </div>
-            <div class="form-field">
-              <label for="newProdTags">集合特徵標籤（以逗號分隔，用於集合交集計算）</label>
-              <input id="newProdTags" type="text" placeholder="例如：戶外, 露營, 便攜, 休息" />
-            </div>
-            <button class="btn-primary" type="submit">＋ 新增至商品庫</button>
+
+            <button class="btn-primary" type="submit">＋ 新增商品</button>
             <div id="addProductFeedback" class="feedback" aria-live="polite"></div>
           </form>
         </div>
 
-        <!-- 設定有向關聯邊分數 -->
-        <div class="card">
-          <h2>店端：設定關聯分數（有向關係 $R$）</h2>
-          <p class="muted">調整「來源商品 → 推薦目標商品」的關聯分數（0～100），分數越高推薦排序越前面。</p>
+        <div class="panel">
+          <h2>設定關聯分數（有向加權邊 $u \to v$）</h2>
           <form id="relationForm" class="stack-form">
             <div class="form-field">
-              <label for="relSourceSelect">來源商品（使用者選擇的商品）</label>
+              <label for="relSourceSelect">來源商品（基準商品 $u$）</label>
               <select id="relSourceSelect"></select>
             </div>
+
             <div class="form-field">
-              <label for="relTargetSelect">關聯推薦目標商品</label>
+              <label for="relTargetSelect">目標商品（推薦商品 $v$）</label>
               <select id="relTargetSelect"></select>
             </div>
+
             <div class="form-field">
-              <label for="relScoreInput">關聯分數（0 ～ 100）*</label>
-              <input id="relScoreInput" type="number" min="0" max="100" step="1" required value="85" />
+              <label for="relWeightInput">關聯分數（0～100，0 代表移除此有向邊）</label>
+              <input id="relWeightInput" type="number" min="0" max="100" step="1" value="80" required />
             </div>
-            <button class="btn-secondary" type="submit">儲存關聯分數</button>
+
+            <button class="btn-primary" type="submit">儲存關聯分數</button>
             <div id="relationFeedback" class="feedback" aria-live="polite"></div>
           </form>
 
-          <h3 class="sub-heading">目前關聯邊清單</h3>
+          <hr class="divider" />
+          <h3>目前有向關聯邊列表</h3>
           <div id="relationList" class="relation-list"></div>
         </div>
       </div>
 
-      <!-- 店端商品編輯、補貨 +10 與上下架 -->
-      <div class="card full-width-card">
-        <div class="card-header-row">
-          <div>
-            <h2>店端：商品庫存維護、編輯與上下架管理</h2>
-            <p class="muted">可直接調整單價、庫存、標籤，按「+10 補貨」，或切換上架／下架狀態。</p>
-          </div>
-          <span id="merchantProdCountBadge" class="pill">共 0 項商品</span>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>商品庫存維護、編輯與上下架管理</h2>
+          <span class="muted">可直接修改單價、庫存與標籤，或一鍵「+10 補貨」與切換「上架／下架」</span>
         </div>
-        <div id="merchantProductList" class="merchant-prod-list"></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>編號</th>
+                <th>商品名稱</th>
+                <th>類別</th>
+                <th>單價（NT$）</th>
+                <th>庫存</th>
+                <th>特徵標籤</th>
+                <th>上架狀態</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="merchantProductTableBody"></tbody>
+          </table>
+        </div>
       </div>
 
-      <!-- 關聯圖視覺化節點連線 -->
-      <div class="card full-width-card">
-        <div class="card-header-row">
-          <div>
-            <h2>店端：關聯圖視覺化節點連線（有向加權圖 $G=(V, E, w)$）</h2>
-            <p id="graphFocusText" class="muted">點擊任一節點可凸顯其出發／連入關聯邊，亦可篩選特定類別節點。</p>
-          </div>
-          <div class="filter-group">
-            <label for="graphCategoryFilter">圖譜類別：</label>
-            <select id="graphCategoryFilter"></select>
-            <button id="btnClearGraphFocus" class="btn-sm" type="button">顯示全部連線</button>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>關聯圖視覺化節點連線</h2>
+          <div class="filters">
+            <select id="graphCategoryFilter" aria-label="關聯圖類別篩選">
+              <option value="ALL">全部品類節點</option>
+              <option value="3C電腦">3C 電腦</option>
+              <option value="露營用品">露營用品</option>
+              <option value="化妝保養">化妝保養</option>
+              <option value="廚房家電">廚房家電</option>
+              <option value="居家生活">居家生活</option>
+              <option value="運動健身">運動健身</option>
+            </select>
+            <button id="btnClearGraphSelection" class="btn-ghost btn-sm" type="button">取消節點選取</button>
           </div>
         </div>
-        <div class="graph-wrapper">
-          <svg id="relationGraphSvg" viewBox="0 0 960 440" role="img" aria-label="商品關聯有向圖"></svg>
+        <p class="muted" style="margin-bottom:10px;">
+          箭頭方向代表推薦關聯 $u \to v$，線上數字為關聯權重；點擊任一商品節點可凸顯其出發與連入關聯邊。
+        </p>
+        <div id="graphInfoBar" class="graph-info-bar">尚未選取特定節點（顯示目前篩選範圍內的有向關聯圖）。</div>
+        <div class="graph-wrap">
+          <svg id="relationGraphSvg" viewBox="0 0 960 440" role="img" aria-label="商品有向關聯圖"></svg>
         </div>
-        <div id="graphEdgeDetails" class="muted" style="margin-top:10px;"></div>
       </div>
 
-      <!-- 資料匯出與匯入（JSON / CSV） -->
-      <div class="card full-width-card">
-        <div class="card-header-row">
-          <div>
-            <h2>店端：商品與訂單資料匯出／匯入（JSON / CSV）</h2>
-            <p class="muted">可將商品庫、關聯分數與訂單紀錄匯出備份，或從 JSON / CSV 檔匯入還原／擴充資料。</p>
-          </div>
-          <span class="pill">支援 .json 與 .csv</span>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>商品與訂單資料匯出／匯入</h2>
+          <span class="muted">支援 JSON 完整備份還原與 CSV 表格交換</span>
         </div>
-
         <div class="io-grid">
-          <div class="io-box">
-            <h3>商品庫與關聯分數</h3>
-            <div class="io-btn-row">
-              <button id="btnExportProductsJson" class="btn-secondary" type="button">匯出商品 JSON</button>
-              <button id="btnExportProductsCsv" class="btn-secondary" type="button">匯出商品 CSV</button>
-              <label class="btn-sm file-upload-btn">
-                匯入商品 JSON
-                <input id="importProductsJsonInput" type="file" accept=".json,application/json" hidden />
+          <div class="io-card">
+            <h3>JSON 匯出／匯入</h3>
+            <div class="io-actions">
+              <button id="btnExportJson" class="btn-sm" type="button">匯出 JSON</button>
+              <label class="btn-ghost btn-sm file-label">
+                匯入 JSON
+                <input id="importJsonInput" type="file" accept=".json,application/json" hidden />
               </label>
-              <label class="btn-sm file-upload-btn">
+            </div>
+          </div>
+          <div class="io-card">
+            <h3>商品 CSV 匯出／匯入</h3>
+            <div class="io-actions">
+              <button id="btnExportProductsCsv" class="btn-sm" type="button">匯出商品 CSV</button>
+              <label class="btn-ghost btn-sm file-label">
                 匯入商品 CSV
                 <input id="importProductsCsvInput" type="file" accept=".csv,text/csv" hidden />
               </label>
             </div>
           </div>
-
-          <div class="io-box">
-            <h3>訂單紀錄</h3>
-            <div class="io-btn-row">
-              <button id="btnExportOrdersJson" class="btn-primary" type="button">匯出訂單 JSON</button>
-              <button id="btnExportOrdersCsv" class="btn-primary" type="button">匯出訂單 CSV</button>
-              <label class="btn-sm file-upload-btn">
-                匯入訂單 JSON
-                <input id="importOrdersJsonInput" type="file" accept=".json,application/json" hidden />
-              </label>
-              <label class="btn-sm file-upload-btn">
+          <div class="io-card">
+            <h3>訂單 CSV 匯出／匯入</h3>
+            <div class="io-actions">
+              <button id="btnExportOrdersCsv" class="btn-sm" type="button">匯出訂單 CSV</button>
+              <label class="btn-ghost btn-sm file-label">
                 匯入訂單 CSV
                 <input id="importOrdersCsvInput" type="file" accept=".csv,text/csv" hidden />
               </label>
             </div>
           </div>
         </div>
-        <div id="ioFeedback" class="feedback" aria-live="polite" style="margin-top:10px;"></div>
+        <div id="ioFeedback" class="feedback" aria-live="polite"></div>
       </div>
 
-      <!-- 店端訂單管理 -->
-      <div class="card full-width-card">
-        <div class="card-header-row">
-          <h2>店端：已送出訂單管理</h2>
-          <span id="orderStatsBadge" class="pill">共 0 筆訂單</span>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>已送出訂單管理</h2>
+          <span class="muted">可更新訂單處理狀態（待處理 → 備貨中 → 已出貨 → 已完成／已取消）並檢視收據</span>
         </div>
-        <div id="orderList" class="order-list"></div>
+        <div id="merchantOrderList" class="order-list"></div>
       </div>
     </section>
   </main>
 
-  <!-- 預算超額通知 Modal -->
-  <div id="overBudgetModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="overBudgetTitle">
+  <!-- 購買金額超過預算通知彈窗 -->
+  <div id="overBudgetModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="overBudgetModalTitle">
     <div class="modal-card">
-      <h3 id="overBudgetTitle" class="modal-danger-title">⚠️ 購買金額超過預算！</h3>
-      <p id="overBudgetDetail" class="modal-desc"></p>
-      <div class="modal-actions">
-        <button id="btnModalClose" class="btn-secondary" type="button">返回調整購物車</button>
-        <button id="btnModalConfirmOrder" class="btn-primary modal-danger-btn" type="button" style="display:none;">仍要送出訂單</button>
+      <div class="modal-header">
+        <h3 id="overBudgetModalTitle">⚠️ 購買金額超過預算！</h3>
+      </div>
+      <div id="overBudgetModalBody" class="modal-body"></div>
+      <div class="modal-footer">
+        <button id="btnModalClose" class="btn-ghost" type="button">返回調整購物車</button>
+        <button id="btnModalConfirmOrder" class="btn-danger" type="button" hidden>仍要送出訂單</button>
       </div>
     </div>
   </div>
 
-  <!-- 訂單明細收據 Modal -->
-  <div id="receiptModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="receiptTitle">
+  <!-- 訂單明細收據彈窗 -->
+  <div id="receiptModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="receiptModalTitle">
     <div class="modal-card receipt-card">
-      <div class="card-header-row" style="margin-bottom:8px;">
-        <h3 id="receiptTitle" style="margin:0;">🧾 訂單明細收據</h3>
-        <button id="btnCloseReceipt" class="btn-sm" type="button">✕ 關閉</button>
+      <div class="modal-header">
+        <h3 id="receiptModalTitle">🧾 訂單明細收據</h3>
       </div>
-      <div id="receiptBody" class="receipt-body"></div>
-      <div class="modal-actions" style="margin-top:14px;">
-        <button id="btnPrintReceipt" class="btn-primary" type="button">🖨️ 列印收據</button>
+      <div id="receiptModalBody" class="modal-body"></div>
+      <div class="modal-footer">
+        <button id="btnPrintReceipt" class="btn-sm" type="button">🖨️ 列印收據</button>
+        <button id="btnCloseReceipt" class="btn-ghost" type="button">關閉</button>
       </div>
     </div>
   </div>
