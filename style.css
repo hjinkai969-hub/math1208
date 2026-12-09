@@ -402,13 +402,6 @@ button {
   margin-bottom: 10px;
 }
 
-.promo-box input[type="number"] {
-  width: 78px;
-  min-width: 64px;
-  text-align: right;
-  font-weight: 700;
-}
-
 .budget-summary {
   background: var(--surface-alt);
   border: 1px solid var(--border);
